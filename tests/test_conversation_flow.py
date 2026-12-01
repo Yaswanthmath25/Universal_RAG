@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -12,11 +13,18 @@ from backend.database import Base
 from backend.models import (
     ChatHistory,
     Customer,
+    CustomerAddress,
+    Delivery,
+    Document,
+    DocumentVersion,
     Order,
     OrderItem,
+    Payment,
     Product,
+    SupportTicket,
     User,
 )
+from backend.routes import customer_management
 from backend.routes import qa
 from backend.services.agentic_rag import graph
 from backend.services.role_based_qa_service import answer_admin_question
@@ -224,6 +232,132 @@ class ConversationRouteFlowTests(unittest.TestCase):
         self.assertIn("Total customers: 1", first["answer"])
         self.assertIn("Jamie Rivera", followup["answer"])
         self.assertNotIn("that's you", followup["answer"].lower())
+
+    def test_admin_delete_removes_customer_and_associated_records(self):
+        user = User(
+            id="delete-user",
+            username="delete-me",
+            email="delete-me@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        customer = Customer(
+            id="delete-customer",
+            user_id=user.id,
+            full_name="Delete Me",
+            phone="9000000003",
+        )
+        address = CustomerAddress(
+            id="delete-address",
+            customer_id=customer.id,
+            address_line1="1 Test Street",
+            city="Test City",
+            state="Test State",
+            postal_code="000001",
+        )
+        product = Product(
+            id="delete-product",
+            sku="DELETE-1",
+            name="Test Product",
+            price=100,
+            stock_quantity=1,
+        )
+        order = Order(
+            id="delete-order",
+            order_number="ORD-DELETE-1",
+            customer_id=customer.id,
+            shipping_address_id=address.id,
+            total_amount=100,
+        )
+        order_item = OrderItem(
+            id="delete-item",
+            order_id=order.id,
+            product_id=product.id,
+            product_name=product.name,
+            quantity=1,
+            unit_price=100,
+            subtotal=100,
+        )
+        payment = Payment(
+            id="delete-payment",
+            order_id=order.id,
+            amount=100,
+            payment_method="test",
+        )
+        delivery = Delivery(id="delete-delivery", order_id=order.id)
+        ticket = SupportTicket(
+            id="delete-ticket",
+            ticket_number="TICKET-DELETE-1",
+            customer_id=customer.id,
+            order_id=order.id,
+            subject="Test ticket",
+            description="Test description",
+        )
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        current_doc = os.path.join(self.temp_dir.name, "customer.txt")
+        old_doc = os.path.join(self.temp_dir.name, "customer-old.txt")
+        open(current_doc, "w", encoding="utf-8").close()
+        open(old_doc, "w", encoding="utf-8").close()
+        document = Document(
+            id="delete-document",
+            filename="customer.txt",
+            file_type=".txt",
+            file_path=current_doc,
+            access_scope="user_data",
+            target_user_id=user.id,
+            uploaded_by_user_id="admin-1",
+        )
+        version = DocumentVersion(
+            id="delete-document-version",
+            document_id=document.id,
+            version_number=1,
+            filename="customer-old.txt",
+            file_type=".txt",
+            file_path=old_doc,
+        )
+        history = ChatHistory(
+            id="delete-chat",
+            conversation_id="delete-conversation",
+            user_id=user.id,
+            question="hello",
+            answer="hi",
+        )
+        self.session.add_all([
+            user, customer, address, product, order, order_item, payment,
+            delivery, ticket, document, version, history,
+        ])
+        user_id = user.id
+        customer_id = customer.id
+        order_id = order.id
+        payment_id = payment.id
+        ticket_id = ticket.id
+        history_id = history.id
+        document_id = document.id
+        self.session.commit()
+
+        with patch.object(
+            customer_management,
+            "delete_document_vectors",
+            return_value=1,
+        ) as delete_vectors:
+            result = customer_management.delete_customer(
+                customer_id,
+                db=self.session,
+                admin={"id": "admin-1", "role": "admin"},
+            )
+
+        self.assertEqual(result["deleted_orders"], 1)
+        self.assertEqual(result["deleted_customer_documents"], 1)
+        self.assertEqual(delete_vectors.call_args.args[0], document_id)
+        self.assertEqual(self.session.query(User).filter_by(id=user_id).count(), 0)
+        self.assertEqual(self.session.query(Customer).filter_by(id=customer_id).count(), 0)
+        self.assertEqual(self.session.query(Order).filter_by(id=order_id).count(), 0)
+        self.assertEqual(self.session.query(Payment).filter_by(id=payment_id).count(), 0)
+        self.assertEqual(self.session.query(SupportTicket).filter_by(id=ticket_id).count(), 0)
+        self.assertEqual(self.session.query(ChatHistory).filter_by(id=history_id).count(), 0)
+        self.assertFalse(os.path.exists(current_doc))
+        self.assertFalse(os.path.exists(old_doc))
 
     def test_customer_count_followup_asks_who_when_multiple_match(self):
         first_user = User(

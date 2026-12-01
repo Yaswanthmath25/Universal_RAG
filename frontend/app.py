@@ -908,6 +908,96 @@ def show_manage_documents():
                     st.rerun()
 
 
+def get_admin_customers(search=""):
+    try:
+        response = requests.get(
+            f"{API_URL}/admin/customers/",
+            headers=headers(),
+            params={"search": search, "limit": 200, "offset": 0},
+            timeout=API_TIMEOUT,
+        )
+        if response.status_code == 200:
+            return response.json()
+        api_error(response)
+    except requests.RequestException as error:
+        st.error(f"Unable to load customer accounts: {error}")
+    return None
+
+
+def delete_admin_customer(customer_id):
+    try:
+        response = requests.delete(
+            f"{API_URL}/admin/customers/{customer_id}",
+            headers=headers(),
+            timeout=API_TIMEOUT,
+        )
+        if response.status_code in (200, 204):
+            return response.json()
+        api_error(response)
+    except requests.RequestException as error:
+        st.error(f"Customer deletion failed: {error}")
+    return None
+
+
+def show_customer_management():
+    st.title("Manage customers")
+    st.caption("Review customer accounts and permanently remove an account when needed.")
+
+    search = st.text_input(
+        "Search customers",
+        placeholder="Name, username, email, or phone",
+        key="admin_customer_search",
+    ).strip()
+    payload = get_admin_customers(search)
+    if payload is None:
+        st.warning("Unable to load customer accounts. Check the backend connection.")
+        return
+
+    customers = payload.get("customers", [])
+    st.write(f"**Matching customer accounts:** {payload.get('total', len(customers))}")
+    if not customers:
+        st.info("No matching customer accounts.")
+        return
+
+    st.warning(
+        "Deleting an account is permanent. It also removes that customer's addresses, "
+        "orders, order items, payment and delivery records, support tickets, chat history, "
+        "and customer-specific uploaded documents."
+    )
+
+    for customer in customers:
+        customer_id = customer.get("customer_id")
+        name = customer.get("full_name") or "Unnamed customer"
+        username = customer.get("username") or "no username"
+        with st.expander(f"{name} · {username}"):
+            st.write(f"**Email:** {customer.get('email') or 'Not provided'}")
+            st.write(f"**Phone:** {customer.get('phone') or 'Not provided'}")
+            st.write(
+                f"**Account:** {'Active' if customer.get('is_active') else 'Inactive'}"
+            )
+            st.write(f"**Customer ID:** {customer_id}")
+
+            confirmed = st.checkbox(
+                "I understand this permanently deletes the account and its associated records.",
+                key=f"confirm_delete_customer_{customer_id}",
+            )
+            confirmation_text = st.text_input(
+                'Type DELETE to confirm',
+                key=f"confirm_delete_customer_text_{customer_id}",
+            )
+            if st.button(
+                "Permanently delete customer",
+                type="secondary",
+                key=f"delete_customer_{customer_id}",
+                disabled=(not confirmed or confirmation_text.strip() != "DELETE"),
+            ):
+                with st.spinner(f"Deleting {name}'s account and associated records..."):
+                    result = delete_admin_customer(customer_id)
+                if result:
+                    st.success(result.get("message", "Customer account deleted."))
+                    st.rerun()
+
+
 # ============================================================
 # AI RESPONSE HELPERS
 # ============================================================
@@ -1556,7 +1646,8 @@ def show_admin_portal():
             [
                 "AI Assistant",
                 "Upload Documents",
-                "Manage Documents"
+                "Manage Documents",
+                "Manage Customers",
             ],
             key="admin_navigation"
         )
@@ -1582,6 +1673,9 @@ def show_admin_portal():
 
     elif selected == "Manage Documents":
         show_manage_documents()
+
+    elif selected == "Manage Customers":
+        show_customer_management()
 
 
 # ============================================================
