@@ -8,6 +8,7 @@ from fastapi import (
 )
 
 from pathlib import Path
+import os
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import or_
@@ -38,7 +39,10 @@ router = APIRouter(
     tags=["Documents"],
 )
 
-UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads"
+UPLOAD_DIR = Path(os.getenv(
+    "UPLOAD_DIR",
+    str(Path(__file__).resolve().parents[2] / "uploads"),
+))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_EXTENSIONS = [".pdf", ".docx", ".txt", ".csv", ".xlsx", ".pptx"]

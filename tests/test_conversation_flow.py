@@ -32,6 +32,7 @@ from backend.services.role_based_qa_service import (
     detect_admin_database_intent,
 )
 from backend.services.customer_data_service import detect_customer_intents
+from backend.services import customer_data_service
 
 
 class ConversationRouteFlowTests(unittest.TestCase):
@@ -264,6 +265,59 @@ class ConversationRouteFlowTests(unittest.TestCase):
             set(detect_customer_intents("summarize my account")),
             {"profile", "addresses", "orders", "payments", "deliveries", "support"},
         )
+
+    def test_customer_amount_due_query_uses_order_balances_not_payment_guidance(self):
+        user = User(
+            id="amount-user", username="amount-user", email="amount@example.test",
+            hashed_password="unused-test-hash", role="customer",
+        )
+        customer = Customer(
+            id="amount-customer", user_id=user.id, full_name="Jamie Rivera",
+            phone="9000000008",
+        )
+        orders = [
+            Order(
+                id="amount-order-1", order_number="ORD-AMOUNT-1",
+                customer_id=customer.id, total_amount=4499,
+            ),
+            Order(
+                id="amount-order-2", order_number="ORD-AMOUNT-2",
+                customer_id=customer.id, total_amount=18000,
+            ),
+        ]
+        self.session.add_all([user, customer, *orders])
+        self.session.commit()
+
+        self.assertIn("amount_due", detect_customer_intents("how much i have to pay"))
+        self.assertIn("amount_due", detect_customer_intents("total how much amount i have to pay"))
+        with patch.object(customer_data_service, "SessionLocal", return_value=self.session):
+            result = customer_data_service.answer_customer_question(
+                user.id, "total how much amount i have to pay"
+            )
+        self.assertIn("Total amount due: ₹22499.00", result["answer"])
+        self.assertIn("ORD-AMOUNT-1", result["answer"])
+
+    def test_admin_document_questions_reach_rag_instead_of_customer_lookup(self):
+        rag_payload = {
+            "answer": "The policy covers workplace safety.",
+            "sources": [{"filename": "Nexmart_Company_Policy.docx"}],
+        }
+        with patch(
+            "backend.services.role_based_qa_service.run_agentic_rag",
+            return_value=rag_payload,
+        ) as rag:
+            policy_answer = answer_admin_question(
+                "what are the company policies", db=self.session,
+                admin_user_id="admin-1",
+            )
+            person_answer = answer_admin_question(
+                "who is Yaswanth", db=self.session,
+                admin_user_id="admin-1",
+            )
+
+        self.assertEqual(rag.call_count, 2)
+        self.assertEqual(policy_answer["answer"], rag_payload["answer"])
+        self.assertEqual(person_answer["answer"], rag_payload["answer"])
 
     def test_admin_chat_resolves_order_followup_from_customer_details(self):
         user = User(

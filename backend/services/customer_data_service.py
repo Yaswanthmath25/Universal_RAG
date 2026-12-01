@@ -254,6 +254,45 @@ def get_orders_answer(db: Session, customer: Customer):
     return "\n".join(results)
 
 
+def get_amount_due_answer(db: Session, customer: Customer):
+    """Summarize the signed-in customer's remaining order balances."""
+    orders = (
+        db.query(Order)
+        .filter(Order.customer_id == customer.id)
+        .order_by(desc(Order.created_at))
+        .all()
+    )
+    if not orders:
+        return "You do not have any orders with an amount due."
+
+    paid_statuses = {"paid", "success", "successful", "succeeded", "completed"}
+    rows = []
+    total_due = 0
+    for order in orders:
+        if (order.status or "").lower() in {"cancelled", "canceled", "refunded"}:
+            continue
+        payments = db.query(Payment).filter(Payment.order_id == order.id).all()
+        paid_amount = sum(
+            (payment.amount or 0)
+            for payment in payments
+            if (payment.status or "").lower() in paid_statuses
+        )
+        due = max((order.total_amount or 0) - paid_amount, 0)
+        if due <= 0:
+            continue
+        total_due += due
+        rows.append(f"- {order.order_number}: ₹{format_amount(due)}")
+
+    if not rows:
+        return "There is no outstanding amount on your current orders."
+
+    return (
+        "**Amount Due on Your Orders**\n\n"
+        + "\n".join(rows)
+        + f"\n\n**Total amount due: ₹{format_amount(total_due)}**"
+    )
+
+
 # ============================================================
 # CUSTOMER PAYMENTS
 # ============================================================
@@ -397,6 +436,11 @@ def detect_customer_intents(question: str):
     q = re.sub(r"\s+", " ", q).strip()
 
     intents = []
+
+    if re.search(r"\b(amount|total|much|owe|owing|due|balance)\b", q) and re.search(
+        r"\b(pay|payment|owe|owing|due|balance)\b", q
+    ):
+        intents.append("amount_due")
 
     product_terms = [
         "product", "catalog", "price", "cost",
@@ -554,6 +598,9 @@ def answer_customer_question(user_id: str, question: str):
 
             elif intent == "orders":
                 result = get_orders_answer(db, customer)
+
+            elif intent == "amount_due":
+                result = get_amount_due_answer(db, customer)
 
             elif intent == "payments":
                 result = get_payments_answer(db, customer)

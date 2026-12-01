@@ -55,9 +55,9 @@ def answer_basic_conversation(question: str, role="admin"):
         return "You're welcome! Let me know if there's anything else I can help with."
 
     payment_guidance = re.search(
-        r"\b(how|where)\b.*\b(pay|payment|payments|paid)\b|"
-        r"\b(payment options?|payment methods?|ways to pay|accepted payments?)\b|"
-        r"\b(can i pay|how do i pay|how to pay)\b",
+        r"\b(payment options?|payment methods?|ways to pay|accepted payments?|"
+        r"forms of payment|payment choices?)\b|"
+        r"\b(how can i pay|how do i pay|where can i pay|how to make a payment)\b",
         normalized,
     )
     if role == "customer" and payment_guidance:
@@ -177,7 +177,7 @@ def detect_admin_database_intent(question: str):
         return "customers_with_payments"
 
     if re.search(
-        r"\b(?:who is|tell me about|details (?:for|of)|information about)\s+"
+        r"\b(?:tell me about|details (?:for|of)|information about)\s+"
         r"([a-z][a-z .'-]{1,60})\s*[?.!]*$",
         q,
     ):
@@ -310,7 +310,7 @@ def detect_admin_database_intent(question: str):
 
 def answer_admin_customer_lookup(db: Session, question: str):
     match = re.search(
-        r"\b(?:who is|tell me about|details (?:for|of)|information about)\s+"
+        r"\b(?:tell me about|details (?:for|of)|information about)\s+"
         r"([a-z][a-z .'-]{1,60})\s*[?.!]*$",
         question.lower().strip(),
     )
