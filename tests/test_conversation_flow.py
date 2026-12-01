@@ -152,6 +152,125 @@ class ConversationRouteFlowTests(unittest.TestCase):
         self.assertIn("HP Laptop", followup["answer"])
         self.assertNotIn("Complete Customer Details", followup["answer"])
 
+    def test_customer_count_followup_resolves_his_details_for_single_customer(self):
+        user = User(
+            id="only-user",
+            username="rohan19",
+            email="rohan@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        customer = Customer(
+            id="only-customer",
+            user_id=user.id,
+            full_name="Rohan Mishra",
+            phone="9000000001",
+        )
+        self.session.add_all([user, customer])
+        self.session.commit()
+
+        count = answer_admin_question(
+            "how many customers we have",
+            db=self.session,
+            admin_user_id="admin-1",
+        )
+        history = (
+            "User: how many customers we have\n"
+            f"Assistant: {count['answer']}\n"
+        )
+        followup = answer_admin_question(
+            "give me his details",
+            db=self.session,
+            conversation_history=history,
+            admin_user_id="admin-1",
+        )
+
+        self.assertIn("Total customers: 1", count["answer"])
+        self.assertIn("Rohan Mishra", followup["answer"])
+        self.assertIn("Customer Details (1 matching customer(s))", followup["answer"])
+        self.assertNotIn("that's you", followup["answer"].lower())
+
+    def test_customer_count_followup_works_through_admin_chat_route(self):
+        user = User(
+            id="route-user",
+            username="routecustomer",
+            email="routecustomer@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        customer = Customer(
+            id="route-customer",
+            user_id=user.id,
+            full_name="Jamie Rivera",
+            phone="9000000002",
+        )
+        self.session.add_all([user, customer])
+        self.session.commit()
+
+        first = qa.admin_search(
+            qa.QuestionRequest(question="how many customers we have"),
+            current_user={"id": "admin-1", "role": "admin"},
+            db=self.session,
+        )
+        followup = qa.admin_search(
+            qa.QuestionRequest(
+                question="give me his details",
+                conversation_id=first["conversation_id"],
+            ),
+            current_user={"id": "admin-1", "role": "admin"},
+            db=self.session,
+        )
+
+        self.assertIn("Total customers: 1", first["answer"])
+        self.assertIn("Jamie Rivera", followup["answer"])
+        self.assertNotIn("that's you", followup["answer"].lower())
+
+    def test_customer_count_followup_asks_who_when_multiple_match(self):
+        first_user = User(
+            id="first-user",
+            username="customer1",
+            email="customer1@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        second_user = User(
+            id="second-user",
+            username="customer2",
+            email="customer2@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        first_customer = Customer(
+            id="first-customer", user_id=first_user.id, full_name="Alex One"
+        )
+        second_customer = Customer(
+            id="second-customer", user_id=second_user.id, full_name="Sam Two"
+        )
+        self.session.add_all([
+            first_user, second_user, first_customer, second_customer,
+        ])
+        self.session.commit()
+
+        count = answer_admin_question(
+            "how many customers we have",
+            db=self.session,
+            admin_user_id="admin-1",
+        )
+        history = (
+            "User: how many customers we have\n"
+            f"Assistant: {count['answer']}\n"
+        )
+        followup = answer_admin_question(
+            "give me his details",
+            db=self.session,
+            conversation_history=history,
+            admin_user_id="admin-1",
+        )
+
+        self.assertIn("Which customer do you mean?", followup["answer"])
+        self.assertNotIn("Alex One", followup["answer"])
+        self.assertNotIn("Sam Two", followup["answer"])
+
 
 class AgenticFollowupTests(unittest.TestCase):
     def test_followup_is_rewritten_using_history_before_retrieval(self):

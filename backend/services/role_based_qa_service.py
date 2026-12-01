@@ -326,7 +326,7 @@ def answer_admin_purchase_customer_followup(
     asks_for_referenced_customer = bool(re.search(
         r"\b(that|those|them|these)\b.*\b(customer|customers|buyer|buyers)\b|"
         r"\b(customer|customers|buyer|buyers)\b.*\b(that|those|them|these)\b|"
-        r"\b(their|them|those|these)\b",
+        r"\b(their|them|those|these|his|her|him)\b",
         question.lower(),
     ))
     asks_for_details = bool(re.search(
@@ -349,6 +349,59 @@ def answer_admin_purchase_customer_followup(
         key=lambda item: history_lower.rfind(item.name.lower()),
     )
     return answer_admin_customer_details_for_product(db, product)
+
+
+def answer_admin_customer_count_followup(
+    db: Session,
+    question: str,
+    conversation_history: str,
+):
+    """Resolve a customer-details follow-up after a customer count answer."""
+    question_lower = question.lower()
+    refers_to_customer = bool(re.search(
+        r"\b(that|this|those|these|their|them|his|her|him|he|she)\b",
+        question_lower,
+    ))
+    asks_for_details = bool(re.search(
+        r"\b(details?|information|profiles?|names?|contact|address|who)\b",
+        question_lower,
+    ))
+    if not (refers_to_customer and asks_for_details):
+        return None
+
+    turns = re.findall(
+        r"(?:^|\n)User:\s*(.*?)\nAssistant:\s*(.*?)(?=\nUser:|$)",
+        conversation_history or "",
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not turns:
+        return None
+
+    previous_question, _previous_answer = turns[-1]
+    if detect_admin_database_intent(previous_question) != "customers":
+        return None
+
+    customer_query = db.query(Customer)
+    previous_question_lower = previous_question.lower()
+    if re.search(r"\binactive\b", previous_question_lower):
+        customer_query = customer_query.filter(Customer.is_active.is_(False))
+    elif re.search(r"\bactive\b", previous_question_lower):
+        customer_query = customer_query.filter(Customer.is_active.is_(True))
+
+    customers = customer_query.order_by(Customer.created_at.desc()).all()
+    if not customers:
+        return "There are no customers matching the previous count question."
+    if len(customers) > 1:
+        return (
+            f"The previous question matched {len(customers)} customers. "
+            "Which customer do you mean? Please provide a name or username."
+        )
+
+    return answer_admin_customer_details(
+        db,
+        include_activity=True,
+        customer_ids=[customers[0].id],
+    )
 
 
 def answer_admin_customer_details_for_product(
@@ -898,6 +951,19 @@ def answer_admin_question(
             "answer": contextual_customer_answer,
             "sources": [],
             "intent": "customer_purchase_followup",
+            "source_type": "postgresql",
+        }
+
+    contextual_count_answer = answer_admin_customer_count_followup(
+        db=db,
+        question=question,
+        conversation_history=conversation_history,
+    )
+    if contextual_count_answer:
+        return {
+            "answer": contextual_count_answer,
+            "sources": [],
+            "intent": "customer_count_followup",
             "source_type": "postgresql",
         }
 
