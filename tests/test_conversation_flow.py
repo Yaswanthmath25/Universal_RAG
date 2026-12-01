@@ -27,7 +27,10 @@ from backend.models import (
 from backend.routes import customer_management
 from backend.routes import qa
 from backend.services.agentic_rag import graph
-from backend.services.role_based_qa_service import answer_admin_question
+from backend.services.role_based_qa_service import (
+    answer_admin_question,
+    detect_admin_database_intent,
+)
 
 
 class ConversationRouteFlowTests(unittest.TestCase):
@@ -232,6 +235,69 @@ class ConversationRouteFlowTests(unittest.TestCase):
         self.assertIn("Total customers: 1", first["answer"])
         self.assertIn("Jamie Rivera", followup["answer"])
         self.assertNotIn("that's you", followup["answer"].lower())
+
+    def test_customer_details_intent_corrects_common_typo(self):
+        self.assertEqual(
+            detect_admin_database_intent("give me all cutomer details"),
+            "customer_details",
+        )
+
+    def test_admin_chat_resolves_order_followup_from_customer_details(self):
+        user = User(
+            id="order-followup-user",
+            username="abhi",
+            email="abhi@example.test",
+            hashed_password="unused-test-hash",
+            role="customer",
+        )
+        customer = Customer(
+            id="order-followup-customer",
+            user_id=user.id,
+            full_name="Abhishek",
+            phone="9000000004",
+        )
+        product = Product(
+            id="order-followup-product",
+            sku="ORDER-FOLLOWUP-1",
+            name="Wireless Headphones",
+            price=2500,
+            stock_quantity=4,
+        )
+        order = Order(
+            id="order-followup-order",
+            order_number="ORD-FOLLOWUP-1",
+            customer_id=customer.id,
+            total_amount=2500,
+        )
+        item = OrderItem(
+            id="order-followup-item",
+            order_id=order.id,
+            product_id=product.id,
+            product_name=product.name,
+            quantity=1,
+            unit_price=2500,
+            subtotal=2500,
+        )
+        self.session.add_all([user, customer, product, order, item])
+        self.session.commit()
+
+        details = qa.admin_search(
+            qa.QuestionRequest(question="give me all cutomer details"),
+            current_user={"id": "admin-1", "role": "admin"},
+            db=self.session,
+        )
+        order_followup = qa.admin_search(
+            qa.QuestionRequest(
+                question="what he orderd",
+                conversation_id=details["conversation_id"],
+            ),
+            current_user={"id": "admin-1", "role": "admin"},
+            db=self.session,
+        )
+
+        self.assertIn("Abhishek", details["answer"])
+        self.assertIn("Wireless Headphones x 1", order_followup["answer"])
+        self.assertIn("ORD-FOLLOWUP-1", order_followup["answer"])
 
     def test_admin_delete_removes_customer_and_associated_records(self):
         user = User(

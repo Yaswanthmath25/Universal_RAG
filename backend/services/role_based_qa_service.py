@@ -126,6 +126,7 @@ def detect_admin_database_intent(question: str):
     q = re.sub(r"\b(hoe|hwo)\b", "how", q)
     q = re.sub(r"\b(baught|baughted)\b", "bought", q)
     q = re.sub(r"\bpurchsed\b", "purchased", q)
+    q = re.sub(r"\b(cutomer|custmer|custumer|costumer)\b", "customer", q)
 
     # --------------------------------------------------------
     # CUSTOMERS WHO ORDERED A SPECIFIC PRODUCT
@@ -369,11 +370,7 @@ def answer_admin_customer_count_followup(
     if not (refers_to_customer and asks_for_details):
         return None
 
-    turns = re.findall(
-        r"(?:^|\n)User:\s*(.*?)\nAssistant:\s*(.*?)(?=\nUser:|$)",
-        conversation_history or "",
-        flags=re.IGNORECASE | re.DOTALL,
-    )
+    turns = get_conversation_turns(conversation_history)
     if not turns:
         return None
 
@@ -402,6 +399,87 @@ def answer_admin_customer_count_followup(
         include_activity=True,
         customer_ids=[customers[0].id],
     )
+
+
+def get_conversation_turns(conversation_history):
+    return re.findall(
+        r"(?:^|\n)User:\s*(.*?)\nAssistant:\s*(.*?)(?=\nUser:|$)",
+        conversation_history or "",
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+
+def answer_admin_customer_order_followup(
+    db: Session,
+    question: str,
+    conversation_history: str,
+):
+    question_lower = re.sub(
+        r"\b(orderd|ordred|ordreded)\b", "ordered", question.lower()
+    )
+    refers_to_customer = bool(re.search(
+        r"\b(he|him|his|she|her|they|them|their|that customer|this customer)\b",
+        question_lower,
+    ))
+    asks_about_orders = bool(re.search(
+        r"\b(order|orders|ordered|buy|bought|purchase|purchased)\b",
+        question_lower,
+    ))
+    if not (refers_to_customer and asks_about_orders):
+        return None
+
+    turns = get_conversation_turns(conversation_history)
+    if not turns:
+        return None
+
+    _previous_question, previous_answer = turns[-1]
+    customer_ids = list(dict.fromkeys(re.findall(
+        r"\bCustomer ID:\s*([A-Za-z0-9-]+)", previous_answer, re.IGNORECASE
+    )))
+    if not customer_ids:
+        return None
+    if len(customer_ids) > 1:
+        return "Which customer do you mean? Please provide their name or username."
+
+    result = (
+        db.query(Customer, User)
+        .join(User, User.id == Customer.user_id)
+        .filter(Customer.id == customer_ids[0])
+        .first()
+    )
+    if not result:
+        return "I couldn't find that customer record in the database."
+
+    customer, _user = result
+    orders = (
+        db.query(Order)
+        .filter(Order.customer_id == customer.id)
+        .order_by(Order.created_at.desc())
+        .all()
+    )
+    if not orders:
+        return f"No orders are recorded for {customer.full_name}."
+
+    order_ids = [order.id for order in orders]
+    items_by_order = {}
+    for item in db.query(OrderItem).filter(OrderItem.order_id.in_(order_ids)).all():
+        items_by_order.setdefault(item.order_id, []).append(item)
+
+    lines = [f"**Orders for {customer.full_name}**"]
+    for order in orders:
+        lines.append(
+            f"- {order.order_number} | Status: {order.status} | "
+            f"Total: INR {order.total_amount}"
+        )
+        items = items_by_order.get(order.id, [])
+        if items:
+            summary = "; ".join(
+                f"{item.product_name} x {item.quantity}" for item in items
+            )
+            lines.append(f"  - Items: {summary}")
+        else:
+            lines.append("  - Items: No item details recorded")
+    return "\n".join(lines)
 
 
 def answer_admin_customer_details_for_product(
@@ -964,6 +1042,19 @@ def answer_admin_question(
             "answer": contextual_count_answer,
             "sources": [],
             "intent": "customer_count_followup",
+            "source_type": "postgresql",
+        }
+
+    contextual_order_answer = answer_admin_customer_order_followup(
+        db=db,
+        question=question,
+        conversation_history=conversation_history,
+    )
+    if contextual_order_answer:
+        return {
+            "answer": contextual_order_answer,
+            "sources": [],
+            "intent": "customer_order_followup",
             "source_type": "postgresql",
         }
 
