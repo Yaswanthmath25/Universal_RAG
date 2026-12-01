@@ -11,7 +11,7 @@ from pathlib import Path
 import os
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 
 from backend.services.document_processor import extract_document_text
 from backend.services.chunking import chunk_document
@@ -26,7 +26,7 @@ from backend.services.vector_store import (
 )
 
 from backend.database import SessionLocal
-from backend.models import Document, DocumentVersion
+from backend.models import Document, DocumentChunk, DocumentVersion
 
 from backend.services.auth_dependencies import (
     require_admin,
@@ -308,6 +308,15 @@ def list_documents(
             )
 
         documents = query.order_by(Document.upload_date.desc()).all()
+        chunk_counts = {}
+        document_ids = [document.id for document in documents]
+        if document_ids:
+            chunk_counts = dict(
+                db.query(DocumentChunk.document_id, func.count(DocumentChunk.id))
+                .filter(DocumentChunk.document_id.in_(document_ids))
+                .group_by(DocumentChunk.document_id)
+                .all()
+            )
         unassigned_legacy_count = 0
         if role == "admin":
             unassigned_legacy_count = db.query(Document).filter(
@@ -315,31 +324,41 @@ def list_documents(
                 Document.access_scope != "shared",
             ).count()
 
+        document_results = []
+        for document in documents:
+            persistent_chunks = chunk_counts.get(document.id, 0)
+            missing_index = (
+                document.processing_status == "ready"
+                and document.total_chunks
+                and not persistent_chunks
+            )
+            document_results.append({
+                "id": document.id,
+                "document_id": document.id,
+                "filename": document.filename,
+                "file_type": document.file_type,
+                "total_chunks": persistent_chunks,
+                "version_number": document.version_number,
+                "access_scope": document.access_scope,
+                "target_user_id": document.target_user_id,
+                "processing_status": "needs_reindex" if missing_index else document.processing_status,
+                "processing_error": (
+                    "This older upload has no persistent search index. Re-upload or replace it to query its contents."
+                    if missing_index else document.processing_error
+                ),
+                "indexed_at": document.indexed_at if persistent_chunks else None,
+                "uploaded_by_user_id": document.uploaded_by_user_id,
+                "can_manage": (
+                    role == "admin"
+                    and document.uploaded_by_user_id == str(user_id)
+                ),
+                "upload_date": document.upload_date,
+            })
+
         return {
             "total_documents": len(documents),
             "unassigned_legacy_count": unassigned_legacy_count,
-            "documents": [
-                {
-                    "id": d.id,
-                    "document_id": d.id,
-                    "filename": d.filename,
-                    "file_type": d.file_type,
-                    "total_chunks": d.total_chunks,
-                    "version_number": d.version_number,
-                    "access_scope": d.access_scope,
-                    "target_user_id": d.target_user_id,
-                    "processing_status": d.processing_status,
-                    "processing_error": d.processing_error,
-                    "indexed_at": d.indexed_at,
-                    "uploaded_by_user_id": d.uploaded_by_user_id,
-                    "can_manage": (
-                        role == "admin"
-                        and d.uploaded_by_user_id == str(user_id)
-                    ),
-                    "upload_date": d.upload_date,
-                }
-                for d in documents
-            ],
+            "documents": document_results,
         }
 
     finally:

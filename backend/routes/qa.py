@@ -273,7 +273,7 @@ def admin_search(
         "answer": answer,
         "total_results": len(sources),
         "sources": sources,
-        "source_type": result.get("source_type", "chromadb"),
+        "source_type": result.get("source_type", "postgresql"),
         "validation": {
             "is_relevant": result.get("is_relevant"),
             "answer_is_valid": result.get("answer_is_valid"),
@@ -488,7 +488,7 @@ def customer_search(
         "answer": answer,
         "total_results": len(sources),
         "sources": sources,
-        "source_type": "chromadb",
+        "source_type": "postgresql",
         "intent": "documents",
     }
 

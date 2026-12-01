@@ -27,8 +27,7 @@ python-pptx
 Pillow
 pytesseract
 
-# Vector store
-chromadb
+# Document text and embeddings are persisted in SQL
 
 # AI / LLM
 numpy

@@ -177,7 +177,7 @@ def detect_admin_database_intent(question: str):
         return "customers_with_payments"
 
     if re.search(
-        r"\b(?:tell me about|details (?:for|of)|information about)\s+"
+        r"\b(?:who is|tell me about|details (?:for|of)|information about)\s+"
         r"([a-z][a-z .'-]{1,60})\s*[?.!]*$",
         q,
     ):
@@ -310,7 +310,7 @@ def detect_admin_database_intent(question: str):
 
 def answer_admin_customer_lookup(db: Session, question: str):
     match = re.search(
-        r"\b(?:tell me about|details (?:for|of)|information about)\s+"
+        r"\b(?:who is|tell me about|details (?:for|of)|information about)\s+"
         r"([a-z][a-z .'-]{1,60})\s*[?.!]*$",
         question.lower().strip(),
     )

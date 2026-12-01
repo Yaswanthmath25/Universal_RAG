@@ -319,6 +319,23 @@ class ConversationRouteFlowTests(unittest.TestCase):
         self.assertEqual(policy_answer["answer"], rag_payload["answer"])
         self.assertEqual(person_answer["answer"], rag_payload["answer"])
 
+    def test_admin_who_is_customer_query_checks_customer_records(self):
+        user = User(
+            id="lookup-user", username="abhi", email="abhi@example.test",
+            hashed_password="unused-test-hash", role="customer",
+        )
+        customer = Customer(
+            id="lookup-customer", user_id=user.id, full_name="Abhishek Rao",
+            phone="9000000009",
+        )
+        self.session.add_all([user, customer])
+        self.session.commit()
+
+        result = answer_admin_question(
+            "who is Abhishek", db=self.session, admin_user_id="admin-1"
+        )
+        self.assertIn("Abhishek Rao", result["answer"])
+
     def test_admin_chat_resolves_order_followup_from_customer_details(self):
         user = User(
             id="order-followup-user",

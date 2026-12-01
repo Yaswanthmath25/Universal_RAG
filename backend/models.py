@@ -99,6 +99,27 @@ class DocumentVersion(Base):
     )
 
 
+class DocumentChunk(Base):
+    """Persistent, access-scoped document content for retrieval."""
+
+    __tablename__ = "document_chunks"
+
+    id = Column(String, primary_key=True, index=True)
+    document_id = Column(
+        String,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_number = Column(Integer, nullable=False, index=True)
+    text = Column(Text, nullable=False)
+    metadata_json = Column(Text, nullable=False)
+    embedding_json = Column(Text, nullable=True)
+    access_scope = Column(String(32), nullable=False, index=True)
+    target_user_id = Column(String, nullable=True, index=True)
+    uploaded_by_user_id = Column(String, nullable=True, index=True)
+
+
 # --------------------------------------------------
 # CHAT HISTORY MODEL
 # --------------------------------------------------

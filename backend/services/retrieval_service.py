@@ -1,10 +1,13 @@
 import re
 import math
+import json
 from difflib import get_close_matches
 from collections import Counter
+from sqlalchemy import or_
 
 from backend.services.embedding_service import generate_query_embedding
-from backend.services.vector_store import collection
+from backend.database import SessionLocal
+from backend.models import DocumentChunk
 
 
 SEMANTIC_WEIGHT = 0.60
@@ -145,20 +148,37 @@ def search_documents(
     if top_k <= 0:
         return []
 
-    where_filter = build_access_filter(role, user_id, document_id)
+    build_access_filter(role, user_id, document_id)  # validates identity/scope
+    db = SessionLocal()
+    try:
+        query = db.query(DocumentChunk)
+        if role == "admin":
+            query = query.filter(or_(
+                DocumentChunk.uploaded_by_user_id == str(user_id),
+                DocumentChunk.access_scope == "shared",
+            ))
+        elif role == "customer":
+            query = query.filter(or_(
+                DocumentChunk.access_scope == "shared",
+                (
+                    (DocumentChunk.access_scope == "user_data")
+                    & (DocumentChunk.target_user_id == str(user_id))
+                ),
+            ))
+        else:
+            raise ValueError(f"Unknown role: {role}")
+        if document_id:
+            query = query.filter(DocumentChunk.document_id == document_id)
+        rows = query.all()
+    finally:
+        db.close()
 
-    get_params = {"include": ["documents", "metadatas"]}
-    if where_filter:
-        get_params["where"] = where_filter
-
-    all_docs = collection.get(**get_params)
-
-    if not all_docs["ids"]:
-        print(f"[RETRIEVAL] No docs for role={role} user_id={user_id}")
+    if not rows:
+        print(f"[RETRIEVAL] No persistent chunks for role={role} user_id={user_id}")
         return []
 
-    total_vectors = len(all_docs["ids"])
-    document_texts = all_docs["documents"]
+    total_vectors = len(rows)
+    document_texts = [row.text for row in rows]
 
     # Correct a likely one-character spelling error when a strong match exists
     # in the authorized corpus (for example, "nexmart" -> "nexamart").
@@ -179,49 +199,39 @@ def search_documents(
             corrected_words.append(word)
     search_question = "".join(corrected_words)
 
-    query_embedding = generate_query_embedding(search_question)
-    candidate_count = min(total_vectors, max(top_k * 4, MAX_CANDIDATES))
-
-    search_params = {
-        "query_embeddings": [query_embedding],
-        "n_results": candidate_count,
-        "include": ["documents", "metadatas", "distances"],
-    }
-    if where_filter:
-        search_params["where"] = where_filter
-
-    semantic_results = collection.query(**search_params)
-
-    semantic_chunks = {}
-    if semantic_results["ids"] and semantic_results["ids"][0]:
-        for i, chunk_id in enumerate(semantic_results["ids"][0]):
-            semantic_chunks[chunk_id] = {
-                "distance": semantic_results["distances"][0][i]
-            }
+    try:
+        query_embedding = generate_query_embedding(search_question)
+    except Exception as error:
+        print("Query embedding unavailable; using keyword retrieval:", error)
+        query_embedding = None
 
     tfidf_scores = calculate_tfidf_scores(search_question, document_texts)
 
-    semantic_ids = list(semantic_chunks.keys())
-    semantic_distances = [
-        semantic_chunks[cid]["distance"] for cid in semantic_ids
-    ]
-    semantic_scores = calculate_semantic_scores(semantic_distances)
-    semantic_score_map = dict(zip(semantic_ids, semantic_scores))
-
     candidates = {}
 
-    for i, chunk_id in enumerate(all_docs["ids"]):
+    for i, row in enumerate(rows):
+        chunk_id = row.id
+        try:
+            metadata = json.loads(row.metadata_json or "{}")
+        except (TypeError, json.JSONDecodeError):
+            metadata = {}
+        distance = None
+        semantic_score = 0.0
+        if query_embedding is not None and row.embedding_json:
+            try:
+                stored_embedding = json.loads(row.embedding_json)
+                distance = sum(
+                    (float(left) - float(right)) ** 2
+                    for left, right in zip(query_embedding, stored_embedding)
+                )
+                if len(query_embedding) == len(stored_embedding):
+                    semantic_score = 1.0 / (1.0 + max(distance, 0.0))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                distance = None
         tfidf_score = float(tfidf_scores[i])
-        semantic_score = semantic_score_map.get(chunk_id, 0.0)
-        distance = (
-            semantic_chunks[chunk_id]["distance"]
-            if chunk_id in semantic_chunks
-            else None
-        )
-
         candidates[chunk_id] = {
-            "text": all_docs["documents"][i],
-            "metadata": all_docs["metadatas"][i],
+            "text": row.text,
+            "metadata": metadata,
             "distance": distance,
             "semantic_score": semantic_score,
             "tfidf_score": tfidf_score,
@@ -239,6 +249,11 @@ def search_documents(
 
     selected = ranked[: min(total_vectors, max(top_k * 2, 10))]
 
+    chunk_by_position = {
+        (row.document_id, row.chunk_number): row
+        for row in rows
+    }
+    row_by_id = {row.id: row for row in rows}
     neighbor_scores = {}
     for item in selected:
         metadata = item["metadata"]
@@ -249,30 +264,32 @@ def search_documents(
         for nearby in (chunk_number - 1, chunk_number + 1):
             if nearby <= 0:
                 continue
-            neighbor_id = f"{doc_id}_chunk_{nearby}"
+            neighbor_row = chunk_by_position.get((doc_id, nearby))
+            if neighbor_row is None:
+                continue
+            neighbor_id = neighbor_row.id
             propagated = item["relevance_score"] * NEIGHBOR_SCORE_FACTOR
             neighbor_scores[neighbor_id] = max(
                 neighbor_scores.get(neighbor_id, 0.0),
                 propagated,
             )
 
-    missing = [cid for cid in neighbor_scores if cid not in candidates]
-    if missing:
-        neighbor_get = {
-            "ids": missing,
-            "include": ["documents", "metadatas"],
-        }
-        if where_filter:
-            neighbor_get["where"] = where_filter
-        neighbors = collection.get(**neighbor_get)
-        for i, chunk_id in enumerate(neighbors["ids"]):
+    for chunk_id, score in neighbor_scores.items():
+        if chunk_id not in candidates:
+            row = row_by_id.get(chunk_id)
+            if row is None:
+                continue
+            try:
+                metadata = json.loads(row.metadata_json or "{}")
+            except (TypeError, json.JSONDecodeError):
+                metadata = {}
             candidates[chunk_id] = {
-                "text": neighbors["documents"][i],
-                "metadata": neighbors["metadatas"][i],
+                "text": row.text,
+                "metadata": metadata,
                 "distance": None,
                 "semantic_score": 0.0,
                 "tfidf_score": 0.0,
-                "relevance_score": neighbor_scores[chunk_id],
+                "relevance_score": score,
             }
 
     final = sorted(
@@ -283,7 +300,7 @@ def search_documents(
 
     print(
         f"[RETRIEVAL] role={role} user_id={user_id} "
-        f"filter={where_filter} total={total_vectors} "
+        f"total={total_vectors} "
         f"final={len(final[:top_k])}"
     )
 

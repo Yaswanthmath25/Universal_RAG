@@ -1,34 +1,7 @@
-from pathlib import Path
-import os
+import json
 
-import chromadb
-from chromadb.config import Settings
-
-
-CHROMA_DIR = Path(
-    os.getenv(
-        "CHROMA_PATH",
-        str(Path(__file__).resolve().parents[2] / "chroma_db"),
-    )
-)
-CHROMA_DIR.mkdir(parents=True, exist_ok=True)
-
-
-client = chromadb.PersistentClient(
-    path=str(CHROMA_DIR),
-    settings=Settings(anonymized_telemetry=False),
-)
-
-
-collection = client.get_or_create_collection(
-    # This model produces 768-dimensional vectors, so keep its index isolated
-    # from any collection created with the previous embedding model.
-    name="documents_cf_bge_base_v1",
-    metadata={
-        "hnsw:space": "l2",
-        "embedding_model": "@cf/baai/bge-base-en-v1.5",
-    },
-)
+from backend.database import SessionLocal
+from backend.models import DocumentChunk
 
 
 # --------------------------------------------------
@@ -84,13 +57,6 @@ def store_chunks(
     if not chunks:
         return 0
 
-    ids = [
-        f"{document_id}_chunk_{chunk['chunk_number']}"
-        for chunk in chunks
-    ]
-
-    documents = [chunk["text"] for chunk in chunks]
-
     metadatas = _build_metadatas(
         chunks,
         document_id,
@@ -103,13 +69,33 @@ def store_chunks(
         embedding.tolist() if hasattr(embedding, "tolist") else list(embedding)
         for embedding in embeddings
     ]
-
-    collection.add(
-        ids=ids,
-        documents=documents,
-        embeddings=embedding_list,
-        metadatas=metadatas,
-    )
+    # SQL is the durable source of truth. Render's free filesystem is
+    # ephemeral, so document content and vectors must live in the database.
+    db = SessionLocal()
+    try:
+        db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id
+        ).delete(synchronize_session=False)
+        records = []
+        for index, chunk in enumerate(chunks):
+            records.append(DocumentChunk(
+                id=f"{document_id}_chunk_{chunk['chunk_number']}",
+                document_id=document_id,
+                chunk_number=int(chunk["chunk_number"]),
+                text=chunk["text"],
+                metadata_json=json.dumps(metadatas[index]),
+                embedding_json=json.dumps(embedding_list[index]),
+                access_scope=access_scope,
+                target_user_id=target_user_id,
+                uploaded_by_user_id=str(uploaded_by_user_id) if uploaded_by_user_id else None,
+            ))
+        db.add_all(records)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
     return len(chunks)
 
@@ -136,35 +122,45 @@ def replace_document_vectors(
 
 
 def delete_document_vectors(document_id):
+    db = SessionLocal()
+    try:
+        deleted = db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id
+        ).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
-    existing = collection.get(
-        where={"document_id": document_id}
-    )
-
-    if existing["ids"]:
-        collection.delete(ids=existing["ids"])
-        return len(existing["ids"])
-
-    return 0
+    return deleted
 
 
 def update_document_owner_metadata(document_id, uploaded_by_user_id):
-    existing = collection.get(
-        where={"document_id": document_id},
-        include=["metadatas"],
-    )
-    if not existing["ids"]:
-        return 0
+    db = SessionLocal()
+    try:
+        records = db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id
+        ).all()
+        for record in records:
+            metadata = json.loads(record.metadata_json or "{}")
+            metadata["uploaded_by_user_id"] = uploaded_by_user_id
+            record.uploaded_by_user_id = uploaded_by_user_id
+            record.metadata_json = json.dumps(metadata)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
-    metadatas = []
-    for metadata in existing["metadatas"]:
-        updated = dict(metadata or {})
-        updated["uploaded_by_user_id"] = uploaded_by_user_id
-        metadatas.append(updated)
-
-    collection.update(ids=existing["ids"], metadatas=metadatas)
-    return len(existing["ids"])
+    return len(records)
 
 
 def get_collection_count():
-    return collection.count()
+    db = SessionLocal()
+    try:
+        return db.query(DocumentChunk).count()
+    finally:
+        db.close()
