@@ -105,12 +105,17 @@ class RetrievalAccessTests(unittest.TestCase):
                 "filename": "company_policy.docx",
                 "text": "Company policies include workplace safety and anti-harassment.",
             },
+            {
+                "chunk_number": 2, "chunk_id": "policy_chunk_2",
+                "filename": "yaswanth (1).pdf",
+                "text": "PUBLICATIONS: Artificial Intelligence & Precision Strategies in Various Aspects of Agriculture.",
+            },
         ]
         with patch.object(vector_store, "SessionLocal", sessions):
             self.assertEqual(vector_store.store_chunks(
-                sample_chunks, [[1.0, 0.0]], "policy",
+                sample_chunks, [[1.0, 0.0], [1.0, 0.0]], "policy",
                 access_scope="company_policy", uploaded_by_user_id="admin-a",
-            ), 1)
+            ), 2)
             vector_store.store_chunks(
                 [{
                     "chunk_number": 1, "chunk_id": "private_chunk_1",
@@ -127,12 +132,18 @@ class RetrievalAccessTests(unittest.TestCase):
             allowed = search_documents(
                 "what are company policies", role="admin", user_id="admin-a"
             )
+            publication = search_documents(
+                "what publication he did", top_k=1,
+                role="admin", user_id="admin-a",
+            )
             denied = search_documents(
                 "private policy text", role="admin", user_id="admin-a"
             )
 
         self.assertTrue(allowed)
         self.assertEqual(allowed[0]["metadata"]["filename"], "company_policy.docx")
+        self.assertEqual(publication[0]["metadata"]["filename"], "yaswanth (1).pdf")
+        self.assertIn("Artificial Intelligence", publication[0]["text"])
         self.assertNotIn("private", " ".join(item["text"] for item in denied))
         engine.dispose()
 

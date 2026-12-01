@@ -63,7 +63,11 @@ question as the request to answer. Combine relevant details and do not invent
 facts. Cite supporting files in a short Sources line using the filenames in the
 context metadata where available. If the context does not contain the answer,
 say clearly that you could not find it in the uploaded knowledge base and invite
-the user to rephrase or upload the relevant document.
+the user to rephrase or upload the relevant document. Before saying information
+is missing, check all supplied passages for matching section headings and
+singular/plural variants of the requested topic. If a matching heading has
+content beneath it, answer from that content instead of summarizing unrelated
+parts of the document.
 
 CONVERSATION HISTORY:
 {conversation_history or "No previous conversation."}

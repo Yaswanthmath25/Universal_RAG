@@ -22,7 +22,9 @@ QUERY_STOP_WORDS = {
     "just", "more", "most", "much", "please", "should", "some", "such",
     "tell", "than", "that", "their", "there", "these", "they", "this",
     "those", "through", "under", "very", "what", "when", "where", "which",
-    "while", "with", "would", "your",
+    "while", "with", "would", "your", "he", "she", "it", "his", "her",
+    "him", "them", "who", "did", "does", "do", "is", "was", "were",
+    "are", "the", "a", "an", "i", "me", "my",
 }
 
 
@@ -76,12 +78,24 @@ def normalize_text(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def normalize_term(term):
+    """Normalize simple singular/plural variants for keyword scoring."""
+    if len(term) > 5 and term.endswith("ies"):
+        return term[:-3] + "y"
+    if len(term) > 4 and term.endswith("s") and not term.endswith("ss"):
+        return term[:-1]
+    return term
+
+
 def calculate_tfidf_scores(question, documents):
     if not documents:
         return []
 
     def terms(text):
-        words = re.findall(r"\b[a-z0-9+#.]+\b", normalize_text(text))
+        words = [
+            normalize_term(word)
+            for word in re.findall(r"\b[a-z0-9+#.]+\b", normalize_text(text))
+        ]
         unigrams = words
         bigrams = [f"{left} {right}" for left, right in zip(words, words[1:])]
         return unigrams + bigrams
