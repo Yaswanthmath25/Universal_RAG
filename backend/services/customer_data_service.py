@@ -1,3 +1,5 @@
+import re
+from difflib import SequenceMatcher
 
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc
@@ -365,6 +367,34 @@ def get_support_answer(db: Session, customer: Customer):
 
 def detect_customer_intents(question: str):
     q = question.lower()
+    # Normalize common typing mistakes in intent words, while leaving names,
+    # product models, and other query terms untouched.
+    typo_aliases = {
+        "summery": "summary", "sumary": "summary", "su mmar y": "summary",
+        "ordres": "orders", "orderd": "ordered", "ordeers": "orders",
+        "detials": "details", "deatils": "details", "acount": "account",
+        "adress": "address", "addres": "address", "paymnt": "payment",
+        "delivary": "delivery", "delvery": "delivery",
+    }
+    for misspelling, correction in typo_aliases.items():
+        q = re.sub(rf"\b{re.escape(misspelling)}\b", correction, q)
+    intent_words = (
+        "profile account personal detail details information info address addresses "
+        "order orders ordered purchase purchases summary summarize overview payment "
+        "payments delivery deliveries tracking shipment support ticket tickets product products"
+    ).split()
+    corrected_tokens = []
+    for token in re.findall(r"[a-z0-9]+|[^a-z0-9]+", q):
+        if not token.isalpha() or len(token) < 5:
+            corrected_tokens.append(token)
+            continue
+        score, candidate = max(
+            ((SequenceMatcher(None, token, word).ratio(), word) for word in intent_words),
+            default=(0.0, token),
+        )
+        corrected_tokens.append(candidate if score >= 0.84 else token)
+    q = "".join(corrected_tokens)
+    q = re.sub(r"\s+", " ", q).strip()
 
     intents = []
 
@@ -375,7 +405,9 @@ def detect_customer_intents(question: str):
 
     order_terms = [
         "order", "purchase", "ordered",
-        "my recent", "order history"
+        "my recent", "order history", "order summary", "order overview",
+        "summarize my order", "summary of my order", "my order details",
+        "what did i order", "what have i ordered",
     ]
 
     payment_terms = [
@@ -403,8 +435,9 @@ def detect_customer_intents(question: str):
         "profile", "my details", "my account",
         "my information", "my name", "my email",
         "my phone", "account details", "personal details",
-        "personal information", "my personal details",
+        "personal information", "my personal details", "my details",
         "my personal information", "show my details",
+        "my info", "my account info", "summarize my profile",
     ]
 
     if any(term in q for term in product_terms):
@@ -432,7 +465,8 @@ def detect_customer_intents(question: str):
     overview_terms = [
         "my account", "account overview",
         "my details", "show my information",
-        "summarize my account", "my personal details",
+        "summarize my account", "summary of my account", "my account summary",
+        "my personal details",
         "my personal information", "what are my personal details"
     ]
 
@@ -445,6 +479,22 @@ def detect_customer_intents(question: str):
             "deliveries",
             "support"
         ]
+
+    # Flexible requests for a customer's own profile and/or order summary.
+    # The authenticated user's ID remains the only data scope used below.
+    if re.search(r"\b(my|mine|me)\b", q) and re.search(
+        r"\b(summary|summarize|overview|details|information|info)\b", q
+    ):
+        if re.search(r"\b(order|purchase|bought|ordered)\b", q):
+            intents = list(dict.fromkeys(intents + ["orders"]))
+        elif re.search(r"\b(account|customer|profile|personal)\b", q):
+            intents = list(dict.fromkeys(intents + [
+                "profile", "addresses", "orders", "payments", "deliveries", "support"
+            ]))
+
+    # A short first-person request like "my summary" means account overview.
+    if re.fullmatch(r"(?:show )?my (?:summary|overview|details|info|information)", q):
+        intents = ["profile", "addresses", "orders", "payments", "deliveries", "support"]
 
     # "Where is my order?" should include order and delivery information.
     if "where is my order" in q:

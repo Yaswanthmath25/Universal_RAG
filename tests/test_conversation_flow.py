@@ -31,6 +31,7 @@ from backend.services.role_based_qa_service import (
     answer_admin_question,
     detect_admin_database_intent,
 )
+from backend.services.customer_data_service import detect_customer_intents
 
 
 class ConversationRouteFlowTests(unittest.TestCase):
@@ -240,6 +241,28 @@ class ConversationRouteFlowTests(unittest.TestCase):
         self.assertEqual(
             detect_admin_database_intent("give me all cutomer details"),
             "customer_details",
+        )
+
+    def test_admin_customer_summary_and_activity_accept_paraphrases_and_typos(self):
+        self.assertEqual(
+            detect_admin_database_intent("show me the cutomer summery"),
+            "customer_details",
+        )
+        self.assertEqual(
+            detect_admin_database_intent("give me customer info with order summery"),
+            "customer_details_with_activity",
+        )
+        self.assertEqual(
+            detect_admin_database_intent("what are the customer records and payment details"),
+            "customer_details_with_activity",
+        )
+
+    def test_customer_order_and_account_summaries_accept_paraphrases_and_typos(self):
+        self.assertIn("orders", detect_customer_intents("show my order summery"))
+        self.assertIn("profile", detect_customer_intents("show my detials"))
+        self.assertEqual(
+            set(detect_customer_intents("summarize my account")),
+            {"profile", "addresses", "orders", "payments", "deliveries", "support"},
         )
 
     def test_admin_chat_resolves_order_followup_from_customer_details(self):

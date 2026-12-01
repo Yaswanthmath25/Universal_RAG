@@ -127,6 +127,25 @@ def detect_admin_database_intent(question: str):
     q = re.sub(r"\b(baught|baughted)\b", "bought", q)
     q = re.sub(r"\bpurchsed\b", "purchased", q)
     q = re.sub(r"\b(cutomer|custmer|custumer|costumer)\b", "customer", q)
+    # Correct likely misspellings only when they closely match a database
+    # intent word. Product names and customer names are not normalized.
+    intent_words = (
+        "customer customers client clients detail details information info record records "
+        "order orders ordered purchase purchases bought buy payment payments paid "
+        "transaction transactions summary summarize overview count total product products "
+        "active inactive delivery deliveries shipment shipments ticket tickets"
+    ).split()
+    normalized_tokens = []
+    for token in re.findall(r"[a-z0-9]+|[^a-z0-9]+", q):
+        if not token.isalpha() or len(token) < 5:
+            normalized_tokens.append(token)
+            continue
+        best = max(
+            ((SequenceMatcher(None, token, word).ratio(), word) for word in intent_words),
+            default=(0.0, token),
+        )
+        normalized_tokens.append(best[1] if best[0] >= 0.84 else token)
+    q = "".join(normalized_tokens)
 
     # --------------------------------------------------------
     # CUSTOMERS WHO ORDERED A SPECIFIC PRODUCT
@@ -171,17 +190,25 @@ def detect_admin_database_intent(question: str):
     customer_detail_patterns = [
         r"\bcustomer details\b",
         r"\bcustomer information\b",
+        r"\bcustomer info\b",
         r"\bcustomer records\b",
+        r"\bcustomer (?:summary|overview)\b",
+        r"\b(?:summary|overview|details|information|info) of (?:all )?customers?\b",
         r"\ball customers\b",
+        r"\ball (?:the )?customer (?:details|information|info|records|summary|overview)\b",
         r"\bevery customer\b",
         r"\blist customers\b",
+        r"\blist (?:all )?customer records\b",
         r"\bshow customers\b",
+        r"\bshow (?:me )?(?:all )?customer (?:details|information|info|records|summary|overview)\b",
         r"\bdisplay customers\b",
         r"\bget customers\b",
         r"\bgive me .*customers?\b",
+        r"\b(?:give|show|fetch|get|provide|share) me .*\bcustomer\b.*\b(?:details|information|info|records|summary|overview)\b",
         r"\bfetch .*customers?\b",
         r"\bdetails of .*customers?\b",
         r"\binformation about .*customers?\b",
+        r"\b(?:customer|customers)\b.*\b(?:details|information|info|records|summary|overview)\b",
     ]
 
     asks_for_customer_details = any(
@@ -201,7 +228,8 @@ def detect_admin_database_intent(question: str):
         return "customer_details_followup"
 
     asks_for_customer_activity = bool(re.search(
-        r"\b(orders?|ordered|purchases?|payments?|transactions?|paid|payment status)\b",
+        r"\b(orders?|ordered|purchases?|payments?|transactions?|paid|payment status|"
+        r"order summary|purchase summary|payment summary)\b",
         q,
     ))
 
