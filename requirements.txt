@@ -25,6 +25,7 @@ openpyxl
 xlrd
 python-pptx
 Pillow
+pytesseract
 
 # Vector store
 chromadb

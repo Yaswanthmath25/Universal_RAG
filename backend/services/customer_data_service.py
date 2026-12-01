@@ -402,7 +402,9 @@ def detect_customer_intents(question: str):
     profile_terms = [
         "profile", "my details", "my account",
         "my information", "my name", "my email",
-        "my phone", "account details"
+        "my phone", "account details", "personal details",
+        "personal information", "my personal details",
+        "my personal information", "show my details",
     ]
 
     if any(term in q for term in product_terms):
@@ -430,7 +432,8 @@ def detect_customer_intents(question: str):
     overview_terms = [
         "my account", "account overview",
         "my details", "show my information",
-        "summarize my account"
+        "summarize my account", "my personal details",
+        "my personal information", "what are my personal details"
     ]
 
     if any(term in q for term in overview_terms):

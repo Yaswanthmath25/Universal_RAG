@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from backend.database import Base, engine
+from backend.migrate import run as run_migrations
 
 # Register database models
 import backend.models
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     print("Starting Universal RAG API...")
 
     Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
 
     print("Database tables initialized successfully.")
     print("Universal RAG API is ready.")

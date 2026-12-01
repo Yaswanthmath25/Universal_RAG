@@ -1,6 +1,11 @@
 import os
 
 import requests
+from dotenv import load_dotenv
+
+
+# Load local development credentials even when this module is imported directly.
+load_dotenv()
 
 
 ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")

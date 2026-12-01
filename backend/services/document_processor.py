@@ -1,7 +1,7 @@
 
 from pathlib import Path
 import csv
-from docx import Document
+import io
 
 
 def extract_pdf(file_path):
@@ -13,6 +13,28 @@ def extract_pdf(file_path):
 
     for page_number, page in enumerate(pdf, start=1):
         text = page.get_text().strip()
+
+        if not text and page.get_images(full=True):
+            try:
+                import pytesseract
+                from PIL import Image
+            except ImportError as error:
+                pdf.close()
+                raise ValueError(
+                    "This PDF appears to contain scanned pages. Install "
+                    "pytesseract and the Tesseract OCR application to index it."
+                ) from error
+
+            try:
+                pixmap = page.get_pixmap(dpi=220, alpha=False)
+                image = Image.open(io.BytesIO(pixmap.tobytes("png")))
+                text = pytesseract.image_to_string(image).strip()
+            except Exception as error:
+                pdf.close()
+                raise ValueError(
+                    "OCR could not read a scanned PDF page. Check that the "
+                    "Tesseract OCR application is installed and available."
+                ) from error
 
         if text:
             extracted_data.append({
@@ -26,6 +48,8 @@ def extract_pdf(file_path):
 
 def extract_docx(file_path):
     """Extract text from a Word document."""
+
+    from docx import Document
 
     document = Document(file_path)
 
@@ -121,6 +145,28 @@ def extract_excel(file_path):
     return extracted_data
 
 
+def extract_pptx(file_path):
+    """Extract text from each PowerPoint slide."""
+    from pptx import Presentation
+
+    presentation = Presentation(file_path)
+    extracted_data = []
+    for slide_number, slide in enumerate(presentation.slides, start=1):
+        parts = [
+            shape.text.strip()
+            for shape in slide.shapes
+            if getattr(shape, "has_text_frame", False) and shape.text.strip()
+        ]
+        text = "\n".join(parts)
+        if text:
+            extracted_data.append({
+                "page_number": None,
+                "slide_number": slide_number,
+                "text": text,
+            })
+    return extracted_data
+
+
 def extract_document_text(file_path):
     """Identify document type and extract its text."""
 
@@ -141,5 +187,8 @@ def extract_document_text(file_path):
     elif extension == ".xlsx":
         return extract_excel(file_path)
 
+    elif extension == ".pptx":
+        return extract_pptx(file_path)
+
     else:
-        raise ValueError("Unsupported document format")
+        raise ValueError("Supported formats: PDF, DOCX, TXT, CSV, XLSX, PPTX")

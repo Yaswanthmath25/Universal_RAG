@@ -35,59 +35,266 @@ OUT_OF_CONTEXT_MESSAGE = (
 
 st.html("""
 <style>
+    :root {
+        --ink: #14213d;
+        --muted: #64748b;
+        --brand: #0f766e;
+        --brand-dark: #115e59;
+        --line: #e4eaf2;
+        --surface: #ffffff;
+    }
+
     .stApp {
-        background: #f5f7fb;
+        background:
+            radial-gradient(ellipse at 80% 0%, rgba(20, 184, 166, .08), transparent 34rem),
+            #f4f7fb;
+        color: var(--ink);
     }
 
     .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-        max-width: 1250px;
+        padding-top: 2.25rem;
+        padding-bottom: 3rem;
+        max-width: 1180px;
     }
 
     .hero {
-        background: linear-gradient(120deg, #172554, #1e40af);
-        padding: 38px;
-        border-radius: 18px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(118deg, #10213f 0%, #173d59 56%, #0f766e 115%);
+        padding: clamp(30px, 5vw, 58px);
+        border-radius: 28px;
         color: white;
-        margin-bottom: 25px;
+        margin-bottom: 34px;
+        box-shadow: 0 24px 60px rgba(17, 43, 70, .18);
+    }
+
+    .hero::after {
+        content: "";
+        position: absolute;
+        width: 330px;
+        height: 330px;
+        right: -95px;
+        top: -155px;
+        border: 1px solid rgba(255,255,255,.16);
+        border-radius: 50%;
+        box-shadow: 0 0 0 35px rgba(255,255,255,.035), 0 0 0 75px rgba(255,255,255,.025);
+        pointer-events: none;
+    }
+
+    .hero .eyebrow {
+        color: #a7f3d0;
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: .16em;
+        text-transform: uppercase;
+        margin-bottom: 14px;
+    }
+
+    .eyebrow {
+        color: var(--brand);
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: .16em;
+        text-transform: uppercase;
+        margin-bottom: 8px;
     }
 
     .hero h1 {
         color: white;
-        font-size: 36px;
-        margin-bottom: 8px;
+        font-size: clamp(34px, 5vw, 52px);
+        line-height: 1.08;
+        letter-spacing: -.04em;
+        margin: 0 0 14px;
     }
 
     .hero p {
-        color: #dbeafe;
-        font-size: 16px;
+        color: #d5e7ef;
+        font-size: 17px;
+        max-width: 650px;
+        line-height: 1.65;
+        margin: 0;
+    }
+
+    .hero .hero-points {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin-top: 25px;
+    }
+
+    .hero .hero-points span {
+        border: 1px solid rgba(255,255,255,.2);
+        background: rgba(255,255,255,.08);
+        color: #ecfeff;
+        border-radius: 999px;
+        padding: 7px 12px;
+        font-size: 12px;
+        font-weight: 600;
     }
 
     .muted {
-        color: #64748b;
+        color: var(--muted);
         font-size: 14px;
     }
 
     .login-card {
-        background: white;
-        padding: 28px;
-        border-radius: 16px;
-        border: 1px solid #e2e8f0;
+        background: var(--surface);
+        padding: 30px;
+        border-radius: 22px;
+        border: 1px solid var(--line);
+        box-shadow: 0 16px 40px rgba(20, 33, 61, .07);
     }
 
     div.stButton > button {
-        border-radius: 9px;
+        border-radius: 12px;
         font-weight: 600;
-        min-height: 42px;
+        min-height: 44px;
+        border: 1px solid #dce5ed;
+        transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+
+    div.stButton > button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 7px 18px rgba(20, 33, 61, .10);
+        border-color: #99c7c2;
+    }
+
+    div.stButton > button[kind="primary"],
+    div[data-testid="stFormSubmitButton"] > button {
+        background: linear-gradient(135deg, #0f766e, #0b625c);
+        border: 0;
+        color: white;
+    }
+
+    div.stButton > button[kind="primary"]:hover,
+    div[data-testid="stFormSubmitButton"] > button:hover {
+        background: #115e59;
+        color: white;
+    }
+
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        background: rgba(255,255,255,.9);
+        border: 1px solid var(--line) !important;
+        border-radius: 20px !important;
+        box-shadow: 0 10px 28px rgba(20, 33, 61, .045);
+    }
+
+    [data-testid="stTextInput"] input,
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stNumberInput"] input,
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+        border-radius: 11px;
+        border-color: #dbe4ec;
+        background: #fff;
+    }
+
+    [data-testid="stTextInput"] input:focus,
+    [data-testid="stTextArea"] textarea:focus {
+        border-color: #0f766e;
+        box-shadow: 0 0 0 3px rgba(15,118,110,.12);
     }
 
     [data-testid="stChatMessage"] {
-        border-radius: 12px;
+        border: 1px solid #e5ebf1;
+        border-radius: 18px;
+        background: #fff;
+        padding: 1rem 1.15rem;
+        margin: .65rem 0;
+        box-shadow: 0 7px 20px rgba(20, 33, 61, .045);
+    }
+
+    [data-testid="stChatInput"] {
+        border: 1px solid #dbe4ec;
+        border-radius: 18px;
+        background: white;
+        box-shadow: 0 12px 30px rgba(20, 33, 61, .09);
+    }
+
+    [data-testid="stChatInput"] textarea {
+        padding-top: 14px;
+    }
+
+    [data-testid="stFileUploaderDropzone"] {
+        background: #f6fbfb;
+        border: 1px dashed #9bc9c4;
+        border-radius: 16px;
+    }
+
+    [data-testid="stExpander"] {
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: white;
+    }
+
+    .assistant-banner {
+        background: linear-gradient(100deg, #e9f7f5, #f3fafb);
+        border: 1px solid #d4ebe7;
+        border-radius: 16px;
+        padding: 14px 18px;
+        color: #315b61;
+        font-size: 14px;
+        margin: 14px 0 22px;
+    }
+
+    .assistant-banner strong {
+        color: #115e59;
     }
 
     section[data-testid="stSidebar"] {
-        background: #ffffff;
+        background: linear-gradient(180deg, #10213f 0%, #142d48 100%);
+        border-right: 1px solid rgba(255,255,255,.08);
+    }
+
+    section[data-testid="stSidebar"] * {
+        color: #e6eef7;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stRadio"] label {
+        border-radius: 10px;
+        padding: 5px 7px;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+        background: rgba(255,255,255,.08);
+    }
+
+    section[data-testid="stSidebar"] div.stButton > button {
+        background: rgba(255,255,255,.08);
+        border-color: rgba(255,255,255,.18);
+        color: white;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"] {
+        background: rgba(255,255,255,.07);
+        border-color: rgba(255,255,255,.13) !important;
+        box-shadow: none;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"] * {
+        color: #e6eef7;
+    }
+
+    [data-testid="stAlert"] {
+        border-radius: 14px;
+    }
+
+    [data-testid="stForm"] {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 1.4rem 1.5rem 1.1rem;
+        box-shadow: 0 12px 32px rgba(20, 33, 61, .055);
+    }
+
+    h1, h2, h3 {
+        color: var(--ink);
+        letter-spacing: -.025em;
+    }
+
+    @media (max-width: 700px) {
+        .block-container { padding: 1.1rem 1rem 2rem; }
+        .hero { border-radius: 20px; }
+        [data-testid="stChatMessage"] { padding: .8rem; }
     }
 </style>
 """)
@@ -296,8 +503,9 @@ def verify_session():
 # ============================================================
 
 def show_signup():
-    st.title("Create Your Account")
-    st.caption("Register to access NexaMart customer support.")
+    st.markdown('<div class="eyebrow">Welcome to NexaMart</div>', unsafe_allow_html=True)
+    st.title("Create your account")
+    st.caption("A few details help us personalize your customer support.")
 
     with st.form("signup_form"):
         full_name = st.text_input("Full Name")
@@ -361,10 +569,11 @@ def show_signup():
 # ============================================================
 
 def show_login(role):
-    title = "Admin Login" if role == "admin" else "Customer Login"
+    title = "Admin sign in" if role == "admin" else "Customer sign in"
 
+    st.markdown('<div class="eyebrow">NexaMart secure access</div>', unsafe_allow_html=True)
     st.title(title)
-    st.caption("Sign in to continue.")
+    st.caption("Sign in to continue to your workspace.")
 
     with st.form(f"{role}_login_form"):
         email = st.text_input("Email Address")
@@ -389,7 +598,7 @@ def show_login(role):
 # DOCUMENT UPLOAD
 # ============================================================
 
-def upload_document(uploaded_file):
+def upload_document(uploaded_file, access_scope="company_policy", target_user_id=""):
     try:
         response = requests.post(
             f"{API_URL}/documents/upload",
@@ -400,6 +609,10 @@ def upload_document(uploaded_file):
                     uploaded_file.getvalue(),
                     uploaded_file.type or "application/octet-stream"
                 )
+            },
+            data={
+                "access_scope": access_scope,
+                "target_user_id": target_user_id,
             },
             timeout=UPLOAD_TIMEOUT
         )
@@ -430,9 +643,26 @@ def show_document_upload():
 
     uploaded_file = st.file_uploader(
         "Select a document",
-        type=["pdf", "docx", "txt", "csv", "xlsx"],
-        help="Supported formats: PDF, DOCX, TXT, CSV and XLSX."
+        type=["pdf", "docx", "txt", "csv", "xlsx", "pptx"],
+        help="Supported formats: PDF, DOCX, TXT, CSV, XLSX and PPTX."
     )
+
+    access_scope = st.selectbox(
+        "Who can use this document?",
+        options=["company_policy", "shared", "user_data"],
+        format_func=lambda value: {
+            "company_policy": "Uploading admin only",
+            "shared": "Admins and customers",
+            "user_data": "One customer only",
+        }[value],
+        help="Choose the narrowest access scope that fits the document.",
+    )
+    target_user_id = ""
+    if access_scope == "user_data":
+        target_user_id = st.text_input(
+            "Customer user ID",
+            help="Find this ID in customer management. Only this customer and admins can retrieve the document.",
+        ).strip()
 
     if uploaded_file:
         st.write(f"**Selected file:** {uploaded_file.name}")
@@ -443,16 +673,22 @@ def show_document_upload():
         if st.button(
             "Upload and Process Document",
             type="primary",
-            use_container_width=True
+            use_container_width=True,
+            disabled=(access_scope == "user_data" and not target_user_id),
         ):
             with st.spinner(
                 "Uploading document and processing its content..."
             ):
-                result = upload_document(uploaded_file)
+                result = upload_document(uploaded_file, access_scope, target_user_id)
 
             if result is not None:
                 st.session_state.uploaded_document = result
-                st.success("Document uploaded and processed successfully.")
+                if result.get("status") == "ready":
+                    st.success(
+                        f"Indexed and ready to query ({result.get('stored_chunks', 0)} chunks)."
+                    )
+                else:
+                    st.warning("Upload completed, but indexing is not ready yet.")
 
                 st.subheader("Processing Result")
                 st.json(result)
@@ -483,7 +719,7 @@ def get_documents():
         )
 
         if response.status_code == 200:
-            return normalize_list(response.json())
+            return response.json()
 
         api_error(response)
 
@@ -539,7 +775,7 @@ def remove_document(document_id):
 
 
 def show_manage_documents():
-    st.title("📚 Manage Documents")
+    st.title("Manage documents")
 
     st.caption(
         "View, replace, and delete documents uploaded to the knowledge base."
@@ -557,13 +793,34 @@ def show_manage_documents():
         )
         return
 
-    if not documents:
-        st.info("No documents found in the knowledge base.")
+    payload = documents if isinstance(documents, dict) else {"documents": documents}
+    document_items = payload.get("documents", [])
+    unassigned_count = payload.get("unassigned_legacy_count", 0)
+    if unassigned_count:
+        st.warning(
+            f"{unassigned_count} legacy document(s) have no uploader assigned and are not available in your private library."
+        )
+        if st.button("Assign legacy documents to my admin account"):
+            try:
+                response = requests.post(
+                    f"{API_URL}/documents/claim-unowned",
+                    headers=headers(),
+                    timeout=API_TIMEOUT,
+                )
+                if response.ok:
+                    st.success(response.json().get("message", "Documents assigned."))
+                    st.rerun()
+                api_error(response)
+            except requests.RequestException as error:
+                st.error(f"Legacy document assignment failed: {error}")
+
+    if not document_items:
+        st.info("No documents found in your accessible library.")
         return
 
-    st.success(f"Total documents: {len(documents)}")
+    st.success(f"Accessible documents: {len(document_items)}")
 
-    for index, document in enumerate(documents, start=1):
+    for index, document in enumerate(document_items, start=1):
 
         document_id = (
             document.get("id")
@@ -581,15 +838,18 @@ def show_manage_documents():
 
             st.write(f"**Document ID:** {document_id}")
 
-            if document.get("created_at"):
+            if document.get("upload_date") or document.get("created_at"):
                 st.write(
-                    f"**Uploaded:** {document.get('created_at')}"
+                    f"**Uploaded:** {document.get('upload_date') or document.get('created_at')}"
                 )
 
-            if document.get("status"):
-                st.write(
-                    f"**Status:** {document.get('status')}"
-                )
+            status = document.get("processing_status", document.get("status", "unknown"))
+            st.write(f"**Indexing status:** {status}")
+            st.write(f"**Indexed chunks:** {document.get('total_chunks', 0)}")
+            if document.get("indexed_at"):
+                st.write(f"**Ready since:** {document.get('indexed_at')}")
+            if document.get("processing_error"):
+                st.error(f"Processing error: {document['processing_error']}")
 
             if not document_id:
                 st.warning("Document ID is missing.")
@@ -597,11 +857,15 @@ def show_manage_documents():
 
             st.divider()
 
+            if not document.get("can_manage", True):
+                st.info("This shared document is readable, but only its uploading admin can replace or delete it.")
+                continue
+
             st.markdown("**Replace Document**")
 
             replacement_file = st.file_uploader(
                 "Select replacement document",
-                type=["pdf", "docx", "txt", "csv", "xlsx"],
+                type=["pdf", "docx", "txt", "csv", "xlsx", "pptx"],
                 key=f"replace_file_{document_id}"
             )
 
@@ -701,6 +965,9 @@ def display_sources(sources):
 
             page = source.get("page_number", "N/A")
             chunk = source.get("chunk_number", "N/A")
+            row = source.get("row_number")
+            sheet = source.get("sheet_name")
+            slide = source.get("slide_number")
 
             st.markdown(f"**Source {index}**")
 
@@ -708,6 +975,9 @@ def display_sources(sources):
                 f"Document: {html.escape(str(filename))} | "
                 f"Page: {html.escape(str(page))} | "
                 f"Chunk: {html.escape(str(chunk))}"
+                + (f" | Sheet: {html.escape(str(sheet))}" if sheet else "")
+                + (f" | Row: {html.escape(str(row))}" if row else "")
+                + (f" | Slide: {html.escape(str(slide))}" if slide else "")
             )
 
 
@@ -1053,8 +1323,8 @@ def show_conversation_history(role):
             continue
 
         label = (
-            conversation.get("last_question")
-            or conversation.get("title")
+            conversation.get("title")
+            or conversation.get("last_question")
             or f"Conversation {index + 1}"
         )
 
@@ -1153,22 +1423,22 @@ def process_chat(role, question):
 # ============================================================
 
 def show_admin_chat():
-    st.title("🤖 Admin AI Assistant")
+    st.title("NexaMart Admin Assistant")
 
     st.caption(
-        "Ask questions about uploaded customer records, orders, "
-        "products, company policies, and internal documents."
+        "A smarter way to explore your business data and knowledge base."
     )
 
-    st.info(
-        "Admin access: the assistant can retrieve information "
-        "across all authorized uploaded documents."
+    st.markdown(
+        '<div class="assistant-banner"><strong>Admin workspace</strong> '
+        'Ask about customer records, orders, products, company policies, and uploaded documents.</div>',
+        unsafe_allow_html=True,
     )
 
     display_messages(st.session_state.admin_messages)
 
     question = st.chat_input(
-        "Ask anything about the uploaded knowledge base...",
+        "Ask about customers, orders, products, policies, or anything else...",
         key="admin_chat_input"
     )
 
@@ -1182,23 +1452,22 @@ def show_admin_chat():
 # ============================================================
 
 def show_customer_chat():
-    st.title("🤖 Customer Support Assistant")
+    st.title("NexaMart Support")
 
     st.caption(
-        "Ask questions about your own account, orders, payments, "
-        "deliveries, and support requests."
+        "Helpful answers for your account, orders, and everyday questions."
     )
 
-    st.info(
-        "Your assistant can only provide information you're "
-        "authorized to access. Other customers' information and "
-        "company-internal information are not available."
+    st.markdown(
+        '<div class="assistant-banner"><strong>Your private support chat</strong> '
+        'The assistant can help with your own account and orders, plus general questions.</div>',
+        unsafe_allow_html=True,
     )
 
     display_messages(st.session_state.customer_messages)
 
     question = st.chat_input(
-        "Ask a question about your account or orders...",
+        "Ask about your account, orders, or anything else...",
         key="customer_chat_input"
     )
 
@@ -1214,25 +1483,31 @@ def show_customer_chat():
 def show_home():
     st.markdown("""
     <div class="hero">
-        <h1>🤖 NexaMart AI Support</h1>
+        <div class="eyebrow">A better way to get help</div>
+        <h1>Welcome to NexaMart</h1>
         <p>
-            Your intelligent document-based customer support platform.
-            Get answers through a secure AI assistant.
+            Find clear answers, explore your business knowledge, and get personal support
+            through one friendly AI assistant.
         </p>
+        <div class="hero-points">
+            <span>Personal support</span>
+            <span>Secure by account</span>
+            <span>Answers with sources</span>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.subheader("Choose your portal")
+    st.subheader("Choose your workspace")
+    st.caption("Sign in to continue to the right NexaMart experience.")
 
     admin_col, customer_col = st.columns(2)
 
     with admin_col:
         with st.container(border=True):
-            st.subheader("🛡️ Admin Portal")
+            st.subheader("Admin workspace")
 
             st.write(
-                "Upload knowledge documents and retrieve information "
-                "across the complete knowledge base."
+                "Manage your knowledge base and get a clear view of customers, orders, products, and policies."
             )
 
             if st.button(
@@ -1244,11 +1519,10 @@ def show_home():
 
     with customer_col:
         with st.container(border=True):
-            st.subheader("👤 Customer Portal")
+            st.subheader("Customer support")
 
             st.write(
-                "Chat with the support assistant to get information "
-                "about your own account and orders."
+                "Get friendly help with your account and orders, and ask general questions along the way."
             )
 
             if st.button(
@@ -1271,7 +1545,7 @@ def show_home():
 
 def show_admin_portal():
     with st.sidebar:
-        st.title("🛡️ Admin Portal")
+        st.title("Admin workspace")
 
         st.caption(current_user_name())
 
@@ -1316,14 +1590,14 @@ def show_admin_portal():
 
 def show_customer_portal():
     with st.sidebar:
-        st.title("👤 Customer Portal")
+        st.title("Customer support")
 
         st.caption(current_user_name())
 
         st.divider()
 
         st.markdown("**Navigation**")
-        st.markdown("💬 Customer Support Chat")
+        st.markdown("**Support chat**")
 
         st.divider()
 

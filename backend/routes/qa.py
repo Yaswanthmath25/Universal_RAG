@@ -1,4 +1,5 @@
 from uuid import uuid4
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -15,7 +16,10 @@ from backend.services.auth_dependencies import (
 
 from backend.services.role_based_qa_service import (
     answer_admin_question,
+    answer_basic_conversation,
+    requires_knowledge_base,
 )
+from backend.services.llm_service import generate_general_response
 
 from backend.services.customer_data_service import (
     answer_customer_question as answer_customer_from_database,
@@ -89,6 +93,7 @@ def save_chat_history(
     answer,
     document_id=None,
     order_state=None,
+    sources=None,
 ):
     chat = ChatHistory(
         id=str(uuid4()),
@@ -98,6 +103,7 @@ def save_chat_history(
         order_state=order_state,
         question=question,
         answer=answer,
+        sources_json=json.dumps(sources or [], ensure_ascii=False),
     )
 
     db.add(chat)
@@ -124,7 +130,7 @@ def get_user_conversation_context(
     history = (
         query
         .order_by(ChatHistory.created_at.desc())
-        .limit(6)
+        .limit(12)
         .all()
     )
 
@@ -160,6 +166,9 @@ def format_sources(sources):
                     or metadata.get("filename")
                 ),
                 "page_number": page,
+                "row_number": source.get("row_number") or metadata.get("row_number"),
+                "sheet_name": source.get("sheet_name") or metadata.get("sheet_name"),
+                "slide_number": source.get("slide_number") or metadata.get("slide_number"),
                 "chunk_number": (
                     source.get("chunk_number")
                     or metadata.get("chunk_number")
@@ -185,6 +194,9 @@ def format_sources(sources):
             formatted.append({
                 "filename": metadata.get("filename"),
                 "page_number": page,
+                "row_number": metadata.get("row_number"),
+                "sheet_name": metadata.get("sheet_name"),
+                "slide_number": metadata.get("slide_number"),
                 "chunk_number": metadata.get("chunk_number"),
                 "document_id": metadata.get("document_id"),
                 "content": getattr(source, "page_content", ""),
@@ -248,6 +260,7 @@ def admin_search(
         question=question,
         answer=answer,
         document_id=request.document_id,
+        sources=format_sources(result.get("sources", [])),
     )
 
     sources = format_sources(result.get("sources", []))
@@ -295,6 +308,26 @@ def customer_search(
 
     if request.conversation_id:
         check_conversation_access(db, conversation_id, user_id)
+
+    conversational_answer = answer_basic_conversation(question, role="customer")
+    if conversational_answer:
+        chat = save_chat_history(
+            db=db,
+            conversation_id=conversation_id,
+            user_id=user_id,
+            question=question,
+            answer=conversational_answer,
+        )
+        return {
+            "chat_id": str(chat.id),
+            "conversation_id": conversation_id,
+            "role": "customer",
+            "question": question,
+            "answer": conversational_answer,
+            "total_results": 0,
+            "sources": [],
+            "intent": "conversation",
+        }
 
     # ---------------- Order agent first ----------------
 
@@ -373,6 +406,7 @@ def customer_search(
             question=question,
             answer=answer,
             document_id=None,
+            sources=sources,
         )
 
         return {
@@ -384,6 +418,35 @@ def customer_search(
             "total_results": len(sources),
             "sources": sources,
             "intent": ", ".join(known_intents),
+        }
+
+    if not requires_knowledge_base(question):
+        conversation_history = get_user_conversation_context(
+            db=db,
+            conversation_id=conversation_id,
+            user_id=user_id,
+        )
+        answer = generate_general_response(
+            question=question,
+            conversation_history=conversation_history,
+            role="customer",
+        )
+        chat = save_chat_history(
+            db=db,
+            conversation_id=conversation_id,
+            user_id=user_id,
+            question=question,
+            answer=answer,
+        )
+        return {
+            "chat_id": str(chat.id),
+            "conversation_id": conversation_id,
+            "role": "customer",
+            "question": question,
+            "answer": answer,
+            "total_results": 0,
+            "sources": [],
+            "intent": "conversation",
         }
 
     # ---------------- RAG fallback for uploaded documents ----------------
@@ -414,6 +477,7 @@ def customer_search(
         question=question,
         answer=answer,
         document_id=request.document_id,
+        sources=sources,
     )
 
     return {
@@ -462,6 +526,7 @@ def get_conversation_history(
                 "answer": m.answer,
                 "document_id": m.document_id,
                 "order_state": m.order_state,
+                "sources": json.loads(m.sources_json or "[]"),
                 "created_at": m.created_at,
             }
             for m in messages
@@ -483,6 +548,27 @@ def get_conversations(
         .all()
     )
 
+    first_messages = {}
+    opening_messages = {}
+    for message in (
+        db.query(ChatHistory)
+        .filter(ChatHistory.user_id == user_id)
+        .order_by(ChatHistory.created_at.asc())
+        .all()
+    ):
+        opening_messages.setdefault(message.conversation_id, message)
+        title_text = message.question.lower().strip(" .!?\t\n")
+        small_talk = {
+            "hi", "hello", "hey", "hi there", "hello there", "good morning",
+            "good afternoon", "good evening", "who are you", "what can you do",
+            "how can you help me", "how can you help",
+        }
+        if title_text not in small_talk:
+            first_messages.setdefault(message.conversation_id, message)
+
+    for conversation_id, message in opening_messages.items():
+        first_messages.setdefault(conversation_id, message)
+
     conversations = {}
 
     for m in messages:
@@ -491,6 +577,7 @@ def get_conversations(
         if cid not in conversations:
             conversations[cid] = {
                 "conversation_id": cid,
+                "title": first_messages.get(cid, m).question,
                 "last_question": m.question,
                 "last_answer": m.answer,
                 "updated_at": m.created_at,

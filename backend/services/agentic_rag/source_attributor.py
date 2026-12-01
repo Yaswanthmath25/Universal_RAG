@@ -28,6 +28,7 @@ def build_numbered_context(chunks: List[Dict[str, Any]]) -> str:
 
         page_number = metadata.get("page_number", "Unknown")
         chunk_number = metadata.get("chunk_number", "Unknown")
+        slide_number = metadata.get("slide_number")
 
         text = chunk.get("text", "").strip()
 
@@ -38,6 +39,7 @@ def build_numbered_context(chunks: List[Dict[str, Any]]) -> str:
             f"""
 [CHUNK_ID: {index}]
 [PAGE_NUMBER: {page_number}]
+[SLIDE_NUMBER: {slide_number or 'Unknown'}]
 [CHUNK_NUMBER: {chunk_number}]
 
 CONTENT:
@@ -65,6 +67,9 @@ def format_source(chunk: Dict[str, Any]) -> Dict[str, Any]:
             or metadata.get("source")
         ),
         "page_number": page,
+        "row_number": metadata.get("row_number"),
+        "sheet_name": metadata.get("sheet_name"),
+        "slide_number": metadata.get("slide_number"),
         "chunk_number": metadata.get("chunk_number"),
         "document_id": metadata.get("document_id"),
         "source": metadata.get("source"),

@@ -407,22 +407,28 @@ def get_pending_order_state(db: Session, conversation_id: str, user_id: str):
     if not conversation_id:
         return None
 
-    history = (
+    latest_message = (
         db.query(ChatHistory)
         .filter(
             ChatHistory.conversation_id == conversation_id,
             ChatHistory.user_id == user_id,
-            ChatHistory.order_state.like(f"{ORDER_DRAFT_PREFIX}%")
         )
         .order_by(ChatHistory.created_at.desc())
         .first()
     )
 
-    if not history:
+    # A draft is resumable only while the most recent turn still carries it.
+    # An unrelated user question closes the confirmation window, so a later
+    # "yes" cannot accidentally place an old order.
+    if (
+        not latest_message
+        or not latest_message.order_state
+        or not latest_message.order_state.startswith(ORDER_DRAFT_PREFIX)
+    ):
         return None
 
     try:
-        state_json = history.order_state[len(ORDER_DRAFT_PREFIX):]
+        state_json = latest_message.order_state[len(ORDER_DRAFT_PREFIX):]
         return json.loads(state_json)
     except Exception:
         return None
@@ -445,9 +451,9 @@ def is_confirmation(question: str):
     text = question.lower().strip()
 
     confirmations = [
-        "yes", "yes confirm", "confirm", "confirm order",
-        "place order", "proceed", "ok", "okay", "sure",
-        "go ahead",
+        "yes", "yes please", "yes confirm", "yep", "yeah", "confirm",
+        "confirm order", "confirm it", "place order", "proceed", "ok",
+        "okay", "sure", "please do", "go ahead",
     ]
 
     return text in confirmations
@@ -515,6 +521,30 @@ def handle_customer_order(
     if not state and not is_order_request(question):
         return None
 
+    if state and is_order_request(question):
+        # An explicit new purchase request starts a fresh draft.
+        state = {"stage": "product"}
+
+    if state:
+        stage = state.get("stage")
+        if stage == "confirmation" and not (
+            is_confirmation(question) or is_cancellation(question)
+        ):
+            return None
+        if stage == "quantity" and get_quantity(question) is None:
+            return None
+        if stage == "address":
+            looks_like_address = (
+                len([part for part in question.split(",") if part.strip()]) >= 3
+                or re.fullmatch(r"(?:address\s*)?\d+", question, re.IGNORECASE)
+                or re.search(r"\b(default|saved) address\b", question, re.IGNORECASE)
+            )
+            asks_about_address = re.match(
+                r"\s*(what|where|show|tell|can you)\b", question, re.IGNORECASE
+            )
+            if not looks_like_address or asks_about_address:
+                return None
+
     if not state:
         state = {"stage": "product"}
 
@@ -557,6 +587,16 @@ def handle_customer_order(
             "intent": "order",
             "order_state": None,
         }
+
+    if state.get("stage") == "product":
+        product_selected = select_product(products, question)
+        asks_for_options = re.search(
+            r"\b(show|list|available|options)\b.*\b(products?|items?)\b",
+            question,
+            re.IGNORECASE,
+        )
+        if not product_selected and not asks_for_options and not is_order_request(question):
+            return None
 
     # --------------------------------------------------------
     # PRODUCT SELECTION
@@ -651,7 +691,13 @@ def handle_customer_order(
         addresses = get_customer_addresses(db, customer.id)
 
         if addresses:
-            selected_address = choose_address(addresses, question)
+            address_choice = re.fullmatch(
+                r"(?:address\s*)?(\d+)", question, re.IGNORECASE
+            )
+            selected_address = choose_address(
+                addresses,
+                address_choice.group(1) if address_choice else question,
+            )
 
             if not selected_address and len(addresses) == 1:
                 selected_address = addresses[0]

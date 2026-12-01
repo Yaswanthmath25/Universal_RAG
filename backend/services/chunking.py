@@ -58,6 +58,9 @@ def chunk_document(extracted_data, filename):
                 "chunk_number": chunk_number,
                 "filename": filename,
                 "page_number": page_number,
+                "row_number": section.get("row_number"),
+                "sheet_name": section.get("sheet_name"),
+                "slide_number": section.get("slide_number"),
                 "text": chunk
             })
 

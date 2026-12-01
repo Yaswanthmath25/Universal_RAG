@@ -17,7 +17,8 @@ RETRIEVAL_CANDIDATES = 10
 FINAL_CONTEXT_CHUNKS = 8
 
 FALLBACK_ANSWER = (
-    "I couldn't find information about this question in the uploaded document."
+    "I couldn't find relevant information for that question in the uploaded knowledge base. "
+    "Try rephrasing it or upload a document that covers the topic."
 )
 
 
@@ -56,7 +57,9 @@ def resolve_followup_question(state: RAGState):
         return {"search_query": question}
 
     followup_patterns = [
-        r"^(and|also|what about|how about|why|when|where|who|which)\b",
+        r"^(and|also)\b",
+        r"^(what about|how about)\b",
+        r"^(why|when|where|who|which|how)\s*[?.!]?$",
         r"\b(it|they|them|their|that|those|these|he|she|his|her)\b",
         r"\b(the same|that one|those ones|previous one)\b",
     ]
@@ -229,6 +232,8 @@ def generate_final_answer(state: RAGState):
         answer = generate_answer(
             question=state["question"],
             retrieved_chunks=chunks,
+            conversation_history=state.get("conversation_history", ""),
+            role=state.get("role", "admin"),
         )
         answer = answer.strip()
         if not answer:

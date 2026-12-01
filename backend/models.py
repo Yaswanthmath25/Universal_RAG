@@ -54,6 +54,19 @@ class Document(Base):
         index=True
     )
 
+    uploaded_by_user_id = Column(String, nullable=True, index=True)
+
+    processing_status = Column(
+        String(20),
+        nullable=False,
+        default="ready",
+        index=True,
+    )
+
+    processing_error = Column(Text, nullable=True)
+
+    indexed_at = Column(DateTime(timezone=True), nullable=True)
+
 
 # --------------------------------------------------
 # DOCUMENT VERSION HISTORY MODEL
@@ -112,6 +125,8 @@ class ChatHistory(Base):
     question = Column(Text, nullable=False)
 
     answer = Column(Text, nullable=False)
+
+    sources_json = Column(Text, nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),

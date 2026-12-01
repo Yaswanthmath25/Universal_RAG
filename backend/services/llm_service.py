@@ -20,18 +20,55 @@ def call_ollama(prompt):
     return response.strip()
 
 
-def generate_answer(question, retrieved_chunks):
-    context = "\n\n".join(chunk["text"] for chunk in retrieved_chunks)
+def generate_answer(question, retrieved_chunks, conversation_history="", role="admin"):
+    context = "\n\n".join(
+        "Source: {filename}{page}{slide}{sheet}{row}\n{content}".format(
+            filename=(chunk.get("metadata") or {}).get("filename", "Uploaded document"),
+            page=(
+                f" (page {(chunk.get('metadata') or {}).get('page_number')})"
+                if (chunk.get("metadata") or {}).get("page_number") not in (None, -1)
+                else ""
+            ),
+            slide=(
+                f" (slide {(chunk.get('metadata') or {}).get('slide_number')})"
+                if (chunk.get("metadata") or {}).get("slide_number") is not None
+                else ""
+            ),
+            sheet=(
+                f" (sheet {(chunk.get('metadata') or {}).get('sheet_name')})"
+                if (chunk.get("metadata") or {}).get("sheet_name")
+                else ""
+            ),
+            row=(
+                f" (row {(chunk.get('metadata') or {}).get('row_number')})"
+                if (chunk.get("metadata") or {}).get("row_number") is not None
+                else ""
+            ),
+            content=chunk["text"],
+        )
+        for chunk in retrieved_chunks
+    )
 
+    assistant_name = (
+        "NexaMart Admin AI Assistant"
+        if role == "admin"
+        else "NexaMart Customer Support Assistant"
+    )
     prompt = f"""
-You are a precise document question-answering assistant.
+You are the {assistant_name}, a helpful and precise conversational assistant.
 
-Answer the user's question using only the provided document context. Read all
-context, combine relevant details, and do not invent facts. If the requested
-information does not appear in the context, respond exactly:
-I couldn't find information about this question in the uploaded document.
+Answer the user's current question using the document context and conversation
+history. Use history to resolve short follow-up questions, but treat the current
+question as the request to answer. Combine relevant details and do not invent
+facts. Cite supporting files in a short Sources line using the filenames in the
+context metadata where available. If the context does not contain the answer,
+say clearly that you could not find it in the uploaded knowledge base and invite
+the user to rephrase or upload the relevant document.
 
-DOCUMENT CONTEXT:
+CONVERSATION HISTORY:
+{conversation_history or "No previous conversation."}
+
+DOCUMENT CONTEXT (filename/page metadata may be included):
 {context}
 
 USER QUESTION:
@@ -41,3 +78,36 @@ ANSWER:
 """
 
     return call_ollama(prompt)
+
+
+def generate_general_response(question, conversation_history="", role="admin"):
+    assistant_name = (
+        "NexaMart Admin AI Assistant"
+        if role == "admin"
+        else "NexaMart Customer Support Assistant"
+    )
+    prompt = f"""
+You are {assistant_name}, a friendly conversational assistant.
+Respond naturally and directly to the user's current message, using the recent
+conversation when it helps. You can answer general questions and help with
+brainstorming, explanations, writing, and everyday tasks. Do not claim to have
+checked NexaMart systems, personal accounts, or uploaded files unless their
+contents are provided. If a question needs private NexaMart information, say
+that you can only answer from information this account is authorized to access.
+
+RECENT CONVERSATION:
+{conversation_history or "No previous conversation."}
+
+USER:
+{question}
+
+ASSISTANT:
+"""
+    try:
+        return call_ollama(prompt)
+    except Exception as error:
+        print("General chat model error:", type(error).__name__, str(error))
+        return (
+            "I can help with NexaMart questions and basic conversation, but my "
+            "general chat service is temporarily unavailable. Please try again later."
+        )

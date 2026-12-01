@@ -9,6 +9,8 @@ from fastapi import (
 
 from pathlib import Path
 import uuid
+from datetime import datetime, timezone
+from sqlalchemy import or_
 
 from backend.services.document_processor import extract_document_text
 from backend.services.chunking import chunk_document
@@ -19,6 +21,7 @@ from backend.services.vector_store import (
     replace_document_vectors,
     get_collection_count,
     delete_document_vectors,
+    update_document_owner_metadata,
 )
 
 from backend.database import SessionLocal
@@ -38,7 +41,7 @@ router = APIRouter(
 UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-ALLOWED_EXTENSIONS = [".pdf", ".docx", ".txt", ".csv", ".xlsx"]
+ALLOWED_EXTENSIONS = [".pdf", ".docx", ".txt", ".csv", ".xlsx", ".pptx"]
 
 
 # --------------------------------------------------
@@ -50,20 +53,34 @@ def resolve_access_scope(file_type, requested_scope):
     if requested_scope in ("company_policy", "user_data", "shared"):
         return requested_scope
 
-    if file_type in (".csv", ".xlsx"):
-        return "user_data"
-
     return "company_policy"
 
 
-async def process_document(file, access_scope, target_user_id):
+def get_admin_document(db, document_id, user_id, manage=False):
+    query = db.query(Document).filter(Document.id == document_id)
+    if manage:
+        query = query.filter(Document.uploaded_by_user_id == str(user_id))
+    else:
+        query = query.filter(or_(
+            Document.uploaded_by_user_id == str(user_id),
+            Document.access_scope == "shared",
+        ))
+    return query.first()
+
+
+async def process_document(
+    file,
+    access_scope,
+    target_user_id,
+    uploaded_by_user_id,
+):
 
     original_filename = file.filename or "unknown"
     extension = Path(original_filename).suffix.lower()
 
     if extension not in ALLOWED_EXTENSIONS:
         raise ValueError(
-            "Only PDF, DOCX, TXT, CSV and XLSX files are allowed"
+            "Only PDF, DOCX, TXT, CSV, XLSX, and PPTX files are allowed"
         )
 
     if access_scope == "user_data" and not target_user_id:
@@ -82,8 +99,23 @@ async def process_document(file, access_scope, target_user_id):
 
     vectors_stored = False
     db = SessionLocal()
+    document = Document(
+        id=document_id,
+        filename=original_filename,
+        file_type=extension,
+        file_path=str(file_path),
+        total_chunks=0,
+        version_number=1,
+        access_scope=access_scope,
+        target_user_id=target_user_id,
+        uploaded_by_user_id=str(uploaded_by_user_id),
+        processing_status="processing",
+    )
 
     try:
+        db.add(document)
+        db.commit()
+
         content = await file.read()
         if not content:
             raise ValueError("Uploaded file is empty")
@@ -106,21 +138,14 @@ async def process_document(file, access_scope, target_user_id):
             document_id=document_id,
             access_scope=access_scope,
             target_user_id=target_user_id,
+            uploaded_by_user_id=str(uploaded_by_user_id),
         )
         vectors_stored = True
 
-        new_document = Document(
-            id=document_id,
-            filename=original_filename,
-            file_type=extension,
-            file_path=str(file_path),
-            total_chunks=stored_count,
-            version_number=1,
-            access_scope=access_scope,
-            target_user_id=target_user_id,
-        )
-
-        db.add(new_document)
+        document.total_chunks = stored_count
+        document.processing_status = "ready"
+        document.processing_error = None
+        document.indexed_at = datetime.now(timezone.utc)
         db.commit()
 
         return {
@@ -133,15 +158,25 @@ async def process_document(file, access_scope, target_user_id):
             "sections_extracted": len(extracted_data),
             "total_chunks": len(chunks),
             "stored_chunks": stored_count,
-            "status": "Success",
+            "status": "ready",
+            "indexed_at": document.indexed_at,
         }
 
-    except Exception:
+    except Exception as error:
         db.rollback()
         if vectors_stored:
             delete_document_vectors(document_id)
         if file_path.exists():
             file_path.unlink()
+        failed_document = (
+            db.query(Document).filter(Document.id == document_id).first()
+        )
+        if failed_document:
+            failed_document.processing_status = "failed"
+            failed_document.processing_error = str(error)[:1000]
+            failed_document.total_chunks = 0
+            failed_document.indexed_at = None
+            db.commit()
         raise
 
     finally:
@@ -167,6 +202,7 @@ async def upload_document(
             file=file,
             access_scope=resolved_scope,
             target_user_id=target_user_id,
+            uploaded_by_user_id=current_user.get("id"),
         )
 
         return {
@@ -210,6 +246,7 @@ async def upload_multiple_documents(
                 file=file,
                 access_scope=resolved_scope,
                 target_user_id=target_user_id,
+                uploaded_by_user_id=current_user.get("id"),
             )
             results.append(result)
 
@@ -221,7 +258,7 @@ async def upload_multiple_documents(
             })
 
     successful_uploads = sum(
-        1 for item in results if item["status"] == "Success"
+        1 for item in results if item.get("status") == "ready"
     )
     failed_uploads = len(results) - successful_uploads
 
@@ -253,17 +290,30 @@ def list_documents(
 
         query = db.query(Document)
 
-        if role != "admin":
-            # Customer sees ONLY their own user_data — no policies, no shared
+        if role == "admin":
+            query = query.filter(or_(
+                Document.uploaded_by_user_id == str(user_id),
+                Document.access_scope == "shared",
+            ))
+        else:
+            # Customers see shared documents and their own user data only.
             query = query.filter(
-                (Document.access_scope == "user_data")
-                & (Document.target_user_id == user_id)
+                ((Document.access_scope == "user_data")
+                 & (Document.target_user_id == user_id))
+                | (Document.access_scope == "shared")
             )
 
         documents = query.order_by(Document.upload_date.desc()).all()
+        unassigned_legacy_count = 0
+        if role == "admin":
+            unassigned_legacy_count = db.query(Document).filter(
+                Document.uploaded_by_user_id.is_(None),
+                Document.access_scope != "shared",
+            ).count()
 
         return {
             "total_documents": len(documents),
+            "unassigned_legacy_count": unassigned_legacy_count,
             "documents": [
                 {
                     "id": d.id,
@@ -274,12 +324,54 @@ def list_documents(
                     "version_number": d.version_number,
                     "access_scope": d.access_scope,
                     "target_user_id": d.target_user_id,
+                    "processing_status": d.processing_status,
+                    "processing_error": d.processing_error,
+                    "indexed_at": d.indexed_at,
+                    "uploaded_by_user_id": d.uploaded_by_user_id,
+                    "can_manage": (
+                        role == "admin"
+                        and d.uploaded_by_user_id == str(user_id)
+                    ),
                     "upload_date": d.upload_date,
                 }
                 for d in documents
             ],
         }
 
+    finally:
+        db.close()
+
+
+@router.post("/claim-unowned")
+def claim_unowned_documents(
+    current_user: dict = Depends(require_admin),
+):
+    """Assign pre-ownership legacy documents to this admin, on explicit request."""
+    db = SessionLocal()
+    user_id = str(current_user.get("id"))
+    try:
+        documents = (
+            db.query(Document)
+            .filter(
+                Document.uploaded_by_user_id.is_(None),
+                Document.access_scope != "shared",
+            )
+            .all()
+        )
+        for document in documents:
+            update_document_owner_metadata(document.id, user_id)
+            document.uploaded_by_user_id = user_id
+        db.commit()
+        return {
+            "claimed_documents": len(documents),
+            "message": "Legacy documents assigned to your admin account.",
+        }
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Legacy document assignment failed: {error}",
+        )
     finally:
         db.close()
 
@@ -298,10 +390,8 @@ async def update_document(
     new_file_path = None
 
     try:
-        document = (
-            db.query(Document)
-            .filter(Document.id == document_id)
-            .first()
+        document = get_admin_document(
+            db, document_id, current_user.get("id"), manage=True
         )
 
         if document is None:
@@ -313,7 +403,7 @@ async def update_document(
         if extension not in ALLOWED_EXTENSIONS:
             raise HTTPException(
                 status_code=400,
-                detail="Only PDF, DOCX, TXT, CSV and XLSX files are allowed",
+                detail="Only PDF, DOCX, TXT, CSV, XLSX, and PPTX files are allowed",
             )
 
         content = await file.read()
@@ -358,6 +448,7 @@ async def update_document(
             document_id=document_id,
             access_scope=document.access_scope,
             target_user_id=document.target_user_id,
+            uploaded_by_user_id=document.uploaded_by_user_id,
         )
 
         old_file_path = Path(document.file_path)
@@ -367,6 +458,9 @@ async def update_document(
         document.file_path = str(new_file_path)
         document.total_chunks = stored_count
         document.version_number = previous_version_number + 1
+        document.processing_status = "ready"
+        document.processing_error = None
+        document.indexed_at = datetime.now(timezone.utc)
 
         db.commit()
 
@@ -387,6 +481,8 @@ async def update_document(
             "stored_chunks": stored_count,
             "total_vectors_in_database": get_collection_count(),
             "status": "Success",
+            "processing_status": document.processing_status,
+            "indexed_at": document.indexed_at,
         }
 
     except HTTPException:
@@ -420,10 +516,8 @@ def get_document_version_history(
     db = SessionLocal()
 
     try:
-        document = (
-            db.query(Document)
-            .filter(Document.id == document_id)
-            .first()
+        document = get_admin_document(
+            db, document_id, current_user.get("id"), manage=True
         )
 
         if document is None:
@@ -471,10 +565,8 @@ def delete_document(
     db = SessionLocal()
 
     try:
-        document = (
-            db.query(Document)
-            .filter(Document.id == document_id)
-            .first()
+        document = get_admin_document(
+            db, document_id, current_user.get("id"), manage=True
         )
 
         if document is None:
@@ -541,13 +633,16 @@ def get_document_details(
         role = current_user.get("role")
         user_id = current_user.get("id")
 
-        if role != "admin":
-            # Customer must not be able to inspect any policy/shared doc,
-            # nor another customer's user_data doc.
-            if (
-                document.access_scope != "user_data"
-                or document.target_user_id != user_id
-            ):
+        if role == "admin":
+            if document.uploaded_by_user_id != str(user_id) and document.access_scope != "shared":
+                raise HTTPException(status_code=404, detail="Document not found")
+        else:
+            owns_user_data = (
+                document.access_scope == "user_data"
+                and document.target_user_id == user_id
+            )
+            is_shared = document.access_scope == "shared"
+            if not (owns_user_data or is_shared):
                 raise HTTPException(status_code=403, detail="Access denied")
 
         return {

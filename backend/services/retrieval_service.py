@@ -1,5 +1,6 @@
 import re
 import math
+from difflib import get_close_matches
 from collections import Counter
 
 from backend.services.embedding_service import generate_query_embedding
@@ -12,6 +13,14 @@ TFIDF_WEIGHT = 0.40
 DEFAULT_TOP_K = 5
 MAX_CANDIDATES = 30
 NEIGHBOR_SCORE_FACTOR = 0.75
+QUERY_STOP_WORDS = {
+    "about", "after", "again", "also", "and", "are", "because", "before",
+    "being", "between", "could", "does", "from", "have", "here", "into",
+    "just", "more", "most", "much", "please", "should", "some", "such",
+    "tell", "than", "that", "their", "there", "these", "they", "this",
+    "those", "through", "under", "very", "what", "when", "where", "which",
+    "while", "with", "would", "your",
+}
 
 
 def build_access_filter(role, user_id, document_id=None):
@@ -23,13 +32,27 @@ def build_access_filter(role, user_id, document_id=None):
             raise ValueError("user_id is required for customer access")
 
         clauses.append({
-            "$and": [
-                {"access_scope": "user_data"},
-                {"target_user_id": user_id},
+            "$or": [
+                {"$and": [
+                    {"access_scope": "user_data"},
+                    {"target_user_id": user_id},
+                ]},
+                {"access_scope": "shared"},
             ]
         })
 
-    elif role != "admin":
+    elif role == "admin":
+        if not user_id:
+            raise ValueError("user_id is required for admin document access")
+
+        clauses.append({
+            "$or": [
+                {"uploaded_by_user_id": user_id},
+                {"access_scope": "shared"},
+            ]
+        })
+
+    else:
         raise ValueError(f"Unknown role: {role}")
 
     if document_id:
@@ -137,7 +160,26 @@ def search_documents(
     total_vectors = len(all_docs["ids"])
     document_texts = all_docs["documents"]
 
-    query_embedding = generate_query_embedding(question)
+    # Correct a likely one-character spelling error when a strong match exists
+    # in the authorized corpus (for example, "nexmart" -> "nexamart").
+    vocabulary = set()
+    for text in document_texts:
+        vocabulary.update(re.findall(r"[a-z0-9]+", text.lower()))
+    corrected_words = []
+    for word in re.findall(r"[a-z0-9]+|[^a-z0-9]+", question.lower()):
+        if (
+            word.isalnum()
+            and len(word) >= 5
+            and word not in QUERY_STOP_WORDS
+            and word not in vocabulary
+        ):
+            matches = get_close_matches(word, vocabulary, n=1, cutoff=0.90)
+            corrected_words.append(matches[0] if matches else word)
+        else:
+            corrected_words.append(word)
+    search_question = "".join(corrected_words)
+
+    query_embedding = generate_query_embedding(search_question)
     candidate_count = min(total_vectors, max(top_k * 4, MAX_CANDIDATES))
 
     search_params = {
@@ -157,7 +199,7 @@ def search_documents(
                 "distance": semantic_results["distances"][0][i]
             }
 
-    tfidf_scores = calculate_tfidf_scores(question, document_texts)
+    tfidf_scores = calculate_tfidf_scores(search_question, document_texts)
 
     semantic_ids = list(semantic_chunks.keys())
     semantic_distances = [
