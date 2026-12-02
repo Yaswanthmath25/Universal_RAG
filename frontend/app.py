@@ -1566,6 +1566,79 @@ def show_customer_chat():
         st.rerun()
 
 
+def get_customer_tickets():
+    try:
+        response = requests.get(
+            f"{API_URL}/customer/support/tickets",
+            headers=headers(), timeout=API_TIMEOUT
+        )
+        if response.status_code == 200:
+            return response.json().get("tickets", [])
+        api_error(response)
+    except requests.RequestException as error:
+        st.error(f"Unable to load your support requests: {error}")
+    return []
+
+
+def show_customer_support_center():
+    st.title("How can we help?")
+    st.caption("Try a quick fix, chat with support, or send us a support request.")
+
+    topics = {
+        "Orders and delivery": "Check your order status in chat by asking about your recent order. If tracking looks delayed, include the order number when you contact us.",
+        "Payments and refunds": "Check the payment status on your order first. For a charge or refund question, share the order number and a short description in chat or your support request.",
+        "Account access": "Make sure you are using the email linked to your account. If you still cannot sign in, use the support request form below.",
+        "Product or other issue": "Describe what happened and what you expected. Add the relevant order number if your question is about a purchase."
+    }
+    topic = st.selectbox("Choose an issue", list(topics), key="support_topic")
+    with st.container(border=True):
+        st.subheader("Try this first")
+        st.write(topics[topic])
+        if st.button("Chat about this", type="primary", key="support_chat_link"):
+            process_chat("customer", f"I need help with {topic.lower()}.")
+            st.session_state.customer_navigation = "Support chat"
+            st.rerun()
+
+    left, right = st.columns([1.15, 0.85])
+    with left:
+        st.subheader("Raise a support request")
+        with st.form("customer_ticket_form", clear_on_submit=True):
+            subject = st.text_input("What do you need help with?", max_chars=200)
+            description = st.text_area("Tell us a little more", max_chars=5000, height=130)
+            priority = st.selectbox("How urgent is it?", ["normal", "high", "low"], format_func=lambda value: value.title())
+            submitted = st.form_submit_button("Send support request", type="primary", use_container_width=True)
+        if submitted:
+            if len(subject.strip()) < 3 or len(description.strip()) < 10:
+                st.warning("Please add a short subject and at least 10 characters of detail.")
+            else:
+                try:
+                    response = requests.post(
+                        f"{API_URL}/customer/support/tickets",
+                        json={"subject": subject.strip(), "description": description.strip(), "priority": priority},
+                        headers=headers(), timeout=API_TIMEOUT
+                    )
+                    if response.status_code == 201:
+                        ticket = response.json()
+                        st.success(f"Request {ticket['ticket_number']} was sent. You can follow its status here.")
+                        st.rerun()
+                    else:
+                        api_error(response)
+                except requests.RequestException as error:
+                    st.error(f"Unable to send your support request: {error}")
+
+    with right:
+        st.subheader("Your support requests")
+        tickets = get_customer_tickets()
+        if not tickets:
+            st.caption("No support requests yet.")
+        for ticket in tickets:
+            with st.container(border=True):
+                st.markdown(f"**{ticket['ticket_number']} · {ticket['subject']}**")
+                st.caption(f"Status: {ticket['status'].replace('_', ' ').title()} · {ticket['priority'].title()}")
+                if ticket.get("created_at"):
+                    st.caption(f"Submitted {ticket['created_at'][:10]}")
+
+
 # ============================================================
 # HOME PAGE
 # ============================================================
@@ -1690,8 +1763,11 @@ def show_customer_portal():
 
         st.divider()
 
-        st.markdown("**Navigation**")
-        st.markdown("**Support chat**")
+        selected = st.radio(
+            "Navigation",
+            ["Help center", "Support chat"],
+            key="customer_navigation"
+        )
 
         st.divider()
 
@@ -1706,7 +1782,10 @@ def show_customer_portal():
             on_click=logout
         )
 
-    show_customer_chat()
+    if selected == "Help center":
+        show_customer_support_center()
+    else:
+        show_customer_chat()
 
 
 # ============================================================

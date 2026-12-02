@@ -18,6 +18,7 @@ from backend.routes.qa import router as qa_router
 from backend.routes.customer_management import (
     router as customer_management_router
 )
+from backend.routes.customer_support import router as customer_support_router
 
 from backend.routes.admin_dashboard import (
     router as admin_dashboard_router
@@ -57,6 +58,7 @@ app.include_router(documents_router)
 app.include_router(qa_router)
 
 app.include_router(customer_management_router)
+app.include_router(customer_support_router)
 app.include_router(admin_dashboard_router)
 app.include_router(admin_data_router)
 
