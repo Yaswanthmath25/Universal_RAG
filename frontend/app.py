@@ -1581,8 +1581,8 @@ def get_customer_tickets():
 
 
 def show_customer_support_center():
-    st.title("How can we help?")
-    st.caption("Try a quick fix, chat with support, or send us a support request.")
+    st.title("Help")
+    st.caption("Find a quick answer or raise a support request.")
 
     topics = {
         "Orders and delivery": "Check your order status in chat by asking about your recent order. If tracking looks delayed, include the order number when you contact us.",
@@ -1594,10 +1594,6 @@ def show_customer_support_center():
     with st.container(border=True):
         st.subheader("Try this first")
         st.write(topics[topic])
-        if st.button("Chat about this", type="primary", key="support_chat_link"):
-            process_chat("customer", f"I need help with {topic.lower()}.")
-            st.session_state.customer_navigation = "Support chat"
-            st.rerun()
 
     left, right = st.columns([1.15, 0.85])
     with left:
@@ -1763,11 +1759,13 @@ def show_customer_portal():
 
         st.divider()
 
-        selected = st.radio(
-            "Navigation",
-            ["Help center", "Support chat"],
-            key="customer_navigation"
-        )
+        if st.session_state.get("customer_page", "chat") == "help":
+            if st.button("← Back to support chat", key="customer_back_to_chat", use_container_width=True):
+                st.session_state.customer_page = "chat"
+                st.rerun()
+        elif st.button("Help", key="customer_help_button", use_container_width=True):
+            st.session_state.customer_page = "help"
+            st.rerun()
 
         st.divider()
 
@@ -1782,7 +1780,7 @@ def show_customer_portal():
             on_click=logout
         )
 
-    if selected == "Help center":
+    if st.session_state.get("customer_page", "chat") == "help":
         show_customer_support_center()
     else:
         show_customer_chat()
