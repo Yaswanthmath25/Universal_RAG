@@ -33,8 +33,9 @@ def answer_basic_conversation(question: str, role="admin"):
         r"(hi|hello|hey|good morning|good afternoon|good evening|hi there|hello there|what s up)",
         normalized,
     ):
-        name = "NexaMart Admin AI Assistant" if role == "admin" else "NexaMart Customer Support Assistant"
-        return f"Hi! I'm the {name}. What would you like to know?"
+        if role == "admin":
+            return "Hi! What can I help you find today?"
+        return "Hi! What can I help you with today?"
 
     if re.search(
         r"\b(who are you|what are you|introduce yourself|what is your name|"
@@ -43,16 +44,16 @@ def answer_basic_conversation(question: str, role="admin"):
     ):
         if role == "admin":
             return "I'm the NexaMart Admin AI Assistant. I can help you find information in authorized company documents and answer questions about NexaMart records, orders, and products."
-        return "I'm the NexaMart Customer Support Assistant. I can help with your account, orders, payments, deliveries, and support requests."
+        return "I'm NexaMart's support assistant. I can help you with your account, orders, payments, deliveries, or a support request. What do you need a hand with?"
 
     if re.search(r"\b(how are you|how s it going|how are things)\b", normalized):
-        return "I'm doing well and ready to help! What would you like to do?"
+        return "I'm here and ready to help. What can I do for you?"
 
     if normalized in {
         "thanks", "thank you", "thx", "ok thank you", "okay thank you",
         "ok thanks", "okay thanks", "thank you so much",
     }:
-        return "You're welcome! Let me know if there's anything else I can help with."
+        return "You're welcome! If anything else comes up, just let me know."
 
     payment_guidance = re.search(
         r"\b(payment options?|payment methods?|ways to pay|accepted payments?|"

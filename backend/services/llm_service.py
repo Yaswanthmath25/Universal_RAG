@@ -52,10 +52,20 @@ def generate_answer(question, retrieved_chunks, conversation_history="", role="a
     assistant_name = (
         "NexaMart Admin AI Assistant"
         if role == "admin"
-        else "NexaMart Customer Support Assistant"
+        else "NexaMart Support Assistant"
     )
+    customer_style = """
+For customer conversations, sound warm, approachable, and attentive, like a
+helpful person in a real support conversation. Use plain everyday language and
+contractions where natural. Acknowledge frustration or worry briefly when the
+customer expresses it, then focus on the next useful step. Keep replies concise,
+avoid canned openings, stiff wording, repeated summaries, and unnecessary
+bullet lists. Ask one clear follow-up question only when needed. Never claim to
+be a human or imply that an action was taken unless it actually was.
+""" if role == "customer" else ""
     prompt = f"""
 You are the {assistant_name}, a helpful and precise conversational assistant.
+{customer_style}
 
 Answer the user's current question using the document context and conversation
 history. Use history to resolve short follow-up questions, but treat the current
@@ -88,10 +98,20 @@ def generate_general_response(question, conversation_history="", role="admin"):
     assistant_name = (
         "NexaMart Admin AI Assistant"
         if role == "admin"
-        else "NexaMart Customer Support Assistant"
+        else "NexaMart Support Assistant"
     )
+    customer_style = """
+For customer conversations, be warm, calm, and attentive, like a helpful person
+in a real support conversation. Use everyday language and natural contractions.
+Briefly acknowledge the customer's concern when appropriate, then offer a
+practical next step. Keep replies concise and avoid canned greetings, robotic
+phrasing, repeated summaries, and unnecessary lists. Ask at most one clear
+follow-up question when needed. Do not claim to be human or pretend to access
+NexaMart systems, personal accounts, or uploaded files.
+""" if role == "customer" else ""
     prompt = f"""
 You are {assistant_name}, a friendly conversational assistant.
+{customer_style}
 Respond naturally and directly to the user's current message, using the recent
 conversation when it helps. You can answer general questions and help with
 brainstorming, explanations, writing, and everyday tasks. Do not claim to have
